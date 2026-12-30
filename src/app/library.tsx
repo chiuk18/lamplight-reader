@@ -266,6 +266,7 @@ export default function Library() {
   const [showSearch, setShowSearch] = useState(false);
   const [query, setQuery] = useState("");
   const [dragging, setDragging] = useState(false);
+  const [gridW, setGridW] = useState(0);
 
   // Modals
   const [newSheetOpen, setNewSheetOpen] = useState(false);
@@ -457,12 +458,14 @@ export default function Library() {
   const folderById = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders]);
 
   // Responsive GoodNotes grid geometry: 2 cols Phone, 3 cols iPad, 4 cols Mac
+  // Uses actual onLayout width inside ScrollView so web scrollbars never cause premature wrapping.
   const maxW = 1080;
   const padX = width >= 760 ? space.xl : space.lg;
-  const gap = width >= 760 ? 22 : 16;
+  const gap = width >= 760 ? 22 : 14;
   const cols = width >= 1024 ? 4 : width >= 640 ? 3 : 2;
-  const usableW = Math.min(width, maxW) - padX * 2;
-  const tileW = Math.floor((usableW - gap * (cols - 1)) / cols);
+  const fallbackW = Math.min(width, maxW) - padX * 2 - (Platform.OS === "web" ? 16 : 0);
+  const usableW = gridW > 0 ? gridW : fallbackW;
+  const tileW = Math.max(120, Math.floor((usableW - gap * (cols - 1)) / cols) - 1);
 
   const folderCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -512,7 +515,13 @@ export default function Library() {
         }
       >
         {/* 1. Calm GoodNotes Header */}
-        <View style={styles.topHeader}>
+        <View
+          style={styles.topHeader}
+          onLayout={(e) => {
+            const w = Math.floor(e.nativeEvent.layout.width);
+            if (w > 0 && Math.abs(w - gridW) >= 2) setGridW(w);
+          }}
+        >
           {activeFolder ? (
             <View style={{ flex: 1, gap: 4 }}>
               <Pressable
