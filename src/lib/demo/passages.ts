@@ -114,6 +114,11 @@ export const DEMO_PASSAGES: Array<{ start: string; translate: string; explain: s
       "시간의 길이보다 '능동적 인출(active recall)'의 밀도가 핵심입니다. 한 가지 주제만 기계적으로 반복하기보다 여러 주제를 섞어(interleaving) 푸는 편이 실전 응용력을 키웁니다.",
   },
   {
+    start: "5. Limits and conclusion",
+    translate: "5. 한계점과 결론",
+    explain: "분산 학습의 한계와 핵심 원칙(이해 선행 후 분산 복습)을 정리하며 논문을 마무리하는 결론 장입니다.",
+  },
+  {
     start: "Spacing is not magic",
     translate:
       "분산 학습은 마법이 아닙니다. 계획이 필요하며, 내용 이해 자체를 대신해 주지는 못합니다. 애초에 이해하지 못한 내용은 아무리 일정을 잘 짜도 기억에 남지 않습니다. 그럼에도 대부분의 학습자에게 가장 비용이 적게 드는 개선책은, 이미 공부에 쓰고 있는 시간을 그저 나누어 배치하는 것입니다.",

@@ -596,7 +596,7 @@ export default function Library() {
                     >
                       <Icon name={item.docKind === "slide" ? "easel-outline" : "language-outline"} size={14} color="#1A1200" />
                       <T v="caption" color="#1A1200" style={{ fontFamily: font.semibold }}>
-                        {item.docKind === "slide" ? "그림·행간 풀이" : "번역·해설"}
+                        {item.docKind === "slide" ? "슬라이드 풀이" : "번역·해설"}
                       </T>
                     </Pressable>
                     <Pressable

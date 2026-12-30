@@ -38,7 +38,7 @@ type SideTab = "tutor" | "chat";
 
 const GAP = 18;
 const PEEK = 134;
-const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 35 };
+const VIEWABILITY_CONFIG = { viewAreaCoveragePercentThreshold: 25 };
 
 export default function Reader() {
   const { id, page: atPage, quote, mode: initialMode } = useLocalSearchParams<{ id: string; page?: string; quote?: string; mode?: string }>();
