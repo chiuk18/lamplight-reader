@@ -61,7 +61,7 @@ export function PageCanvas({
   const below = activeBox ? activeBox.y + activeBox.h < 0.72 : true;
 
   const tintColor = tint === "sepia" ? "rgba(218, 184, 122, 0.24)" : tint === "dim" ? "rgba(18, 18, 24, 0.26)" : null;
-  const webScrollHint = Platform.OS === "web" && drawTool === "off" ? ({ touchAction: "pan-y", userSelect: "none" } as object) : null;
+  const webScrollHint = Platform.OS === "web" && drawTool === "off" ? ({ touchAction: "pan-x pan-y", userSelect: "none" } as object) : null;
 
   return (
     <View style={[styles.page, elevation(c, 2), { width, height }, webScrollHint]}>

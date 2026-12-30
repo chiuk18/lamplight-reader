@@ -69,6 +69,13 @@ export function AnnotationOverlay({
 
   function onGrant(e: GestureResponderEvent) {
     if (tool === "off") return;
+    if ((e.nativeEvent.touches?.length ?? 1) >= 2) {
+      startPt.current = null;
+      ptsRef.current = [];
+      setLivePoints([]);
+      setSnipBox(null);
+      return;
+    }
     const pt = pointFromEvent(e);
     startPt.current = pt;
     if (tool === "snip") {
@@ -81,6 +88,13 @@ export function AnnotationOverlay({
 
   function onMove(e: GestureResponderEvent) {
     if (tool === "off" || !startPt.current) return;
+    if ((e.nativeEvent.touches?.length ?? 1) >= 2) {
+      startPt.current = null;
+      ptsRef.current = [];
+      setLivePoints([]);
+      setSnipBox(null);
+      return;
+    }
     const pt = pointFromEvent(e);
     if (tool === "snip") {
       const x = Math.min(startPt.current.x, pt.x);
@@ -146,8 +160,8 @@ export function AnnotationOverlay({
   return (
     <View
       pointerEvents={active ? "auto" : "none"}
-      onStartShouldSetResponder={() => active}
-      onMoveShouldSetResponder={() => active}
+      onStartShouldSetResponder={(e) => active && (e.nativeEvent.touches?.length ?? 1) <= 1}
+      onMoveShouldSetResponder={(e) => active && (e.nativeEvent.touches?.length ?? 1) <= 1}
       onResponderGrant={onGrant}
       onResponderMove={onMove}
       onResponderRelease={onRelease}

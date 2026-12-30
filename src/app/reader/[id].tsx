@@ -20,6 +20,7 @@ import { BottomSheet, type BottomSheetHandle, type SheetSnap } from "../../compo
 import { ChatContent, ChatSheet } from "../../components/ChatSheet";
 import { ExplanationBody, importanceTone, PANEL_TEXT } from "../../components/ExplanationPanel";
 import { PageCanvas } from "../../components/PageCanvas";
+import { MAX_ZOOM, MIN_ZOOM, PinchZoomContainer } from "../../components/PinchZoomContainer";
 import { AppearanceModal, OutlinePanel, type OutlineTab } from "../../components/ReaderPanels";
 import { TranscriptModal } from "../../components/TranscriptModal";
 import { Button, Chip, cursorPointer, Icon, IconButton, Segmented, Skeleton, T, ToastBanner } from "../../components/ui";
@@ -327,11 +328,13 @@ export default function Reader() {
       } else if (e.key.toLowerCase() === "b") {
         handleToggleBookmark(page);
       } else if (e.key === "=" || e.key === "+") {
-        if (view === "original") setZoom((z) => Math.min(2.2, +(z + 0.15).toFixed(2)));
+        if (view === "original") setZoom((z) => Math.min(MAX_ZOOM, +(z + 0.2).toFixed(2)));
         else updatePrefs({ fontSize: Math.min(24, prefs.fontSize + 1) });
       } else if (e.key === "-") {
-        if (view === "original") setZoom((z) => Math.max(0.7, +(z - 0.15).toFixed(2)));
+        if (view === "original") setZoom((z) => Math.max(MIN_ZOOM, +(z - 0.2).toFixed(2)));
         else updatePrefs({ fontSize: Math.max(14, prefs.fontSize - 1) });
+      } else if (e.key === "0" && view === "original") {
+        setZoom(1);
       } else if (e.key === "Escape") {
         setActive(null);
         setAppearanceOpen(false);
@@ -563,68 +566,94 @@ export default function Reader() {
         onSaveCard={handleSaveHighlightCard}
       />
     );
-    if (zoom <= 1) return canvas;
+    // On Web, the outer FlatList/ScrollView scrolls natively in 2D (both X & Y) for true diagonal panning.
+    if (Platform.OS === "web" || zoom <= 1) return canvas;
     return (
-      <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator contentContainerStyle={{ paddingHorizontal: space.md, alignItems: "center" }}>
+      <ScrollView
+        horizontal
+        nestedScrollEnabled
+        showsHorizontalScrollIndicator
+        style={{ width: centerAvailW }}
+        contentContainerStyle={{ paddingHorizontal: space.md, alignItems: "center" }}
+      >
         {canvas}
       </ScrollView>
     );
   };
 
-  // 1) Original PDF View (Vertical Continuous OR Horizontal Keynote Single-Slide Mode!)
+  // 1) Original PDF View (Vertical Continuous OR Horizontal Keynote Single-Slide Mode) with 2-Finger Pinch & Double-Tap Zoom!
   const curPageData = pages[page - 1];
-  const original = singleSlide && curPageData ? (
-    <ScrollView
-      key="single-slide-view"
-      style={{ flex: 1 }}
-      scrollEnabled={drawTool === "off"}
-      contentContainerStyle={{
-        paddingTop: (immersed && !wide ? insets.top : headerH) + (drawBarOpen ? 58 : space.md),
-        paddingBottom: wide ? 110 : PEEK + insets.bottom + 110,
-        alignItems: "center",
-        gap: space.md,
-        minHeight: "100%",
-      }}
+  const webPanStyle =
+    Platform.OS === "web" && zoom > 1 ? ({ overflowX: "auto", overflowY: "auto", WebkitOverflowScrolling: "touch" } as object) : null;
+  const zoomedMinWidth = Platform.OS === "web" && zoom > 1 ? Math.max(centerAvailW, pageWidth + space.md * 2) : undefined;
+  const topOffset = immersed && !wide ? insets.top : headerH;
+
+  const original = (
+    <PinchZoomContainer
+      zoom={zoom}
+      onZoomChange={setZoom}
+      enabled={view === "original"}
+      allowDoubleTap={drawTool === "off"}
+      topPad={topOffset}
     >
-      {renderPageCanvas(curPageData)}
-      <View style={styles.singleSlideArrows}>
-        <Button title="이전 슬라이드" icon="chevron-back" kind="secondary" small disabled={page <= 1} onPress={() => goTo(page - 1)} />
-        <T v="caption" color={c.muted}>
-          {page} / {pages.length}
-        </T>
-        <Button title="다음 슬라이드" icon="chevron-forward" kind="secondary" small disabled={page >= pages.length} onPress={() => goTo(page + 1)} />
-      </View>
-    </ScrollView>
-  ) : (
-    <FlatList
-      key="original-list"
-      ref={origList}
-      style={{ flex: 1 }}
-      scrollEnabled={drawTool === "off"}
-      data={pages}
-      keyExtractor={(p) => String(p.pageNo)}
-      onViewableItemsChanged={onViewable}
-      viewabilityConfig={VIEWABILITY_CONFIG}
-      windowSize={5}
-      maxToRenderPerBatch={3}
-      initialNumToRender={3}
-      nestedScrollEnabled
-      keyboardDismissMode="on-drag"
-      removeClippedSubviews={Platform.OS === "android"}
-      onScrollToIndexFailed={(info) => {
-        setTimeout(() => {
-          origList.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true });
-        }, 120);
-      }}
-      contentContainerStyle={{
-        paddingTop: (immersed && !wide ? insets.top : headerH) + (drawBarOpen ? 58 : space.md),
-        paddingBottom: wide ? 110 : PEEK + insets.bottom + 110,
-        alignItems: "center",
-        gap: GAP,
-      }}
-      ListFooterComponent={<View style={{ width: Math.min(pageWidth, centerAvailW - space.xl) }}>{reviewCard}</View>}
-      renderItem={({ item }) => renderPageCanvas(item)}
-    />
+      {singleSlide && curPageData ? (
+        <ScrollView
+          key="single-slide-view"
+          style={[{ flex: 1 }, webPanStyle]}
+          scrollEnabled={drawTool === "off"}
+          contentContainerStyle={{
+            paddingTop: topOffset + (drawBarOpen ? 58 : space.md),
+            paddingBottom: wide ? 110 : PEEK + insets.bottom + 110,
+            paddingHorizontal: space.md,
+            alignItems: "center",
+            gap: space.md,
+            minHeight: "100%",
+            minWidth: zoomedMinWidth,
+          }}
+        >
+          {renderPageCanvas(curPageData)}
+          <View style={styles.singleSlideArrows}>
+            <Button title="이전 슬라이드" icon="chevron-back" kind="secondary" small disabled={page <= 1} onPress={() => goTo(page - 1)} />
+            <T v="caption" color={c.muted}>
+              {page} / {pages.length}
+            </T>
+            <Button title="다음 슬라이드" icon="chevron-forward" kind="secondary" small disabled={page >= pages.length} onPress={() => goTo(page + 1)} />
+          </View>
+        </ScrollView>
+      ) : (
+        <FlatList
+          key="original-list"
+          ref={origList}
+          style={[{ flex: 1 }, webPanStyle]}
+          scrollEnabled={drawTool === "off"}
+          data={pages}
+          keyExtractor={(p) => String(p.pageNo)}
+          onViewableItemsChanged={onViewable}
+          viewabilityConfig={VIEWABILITY_CONFIG}
+          windowSize={5}
+          maxToRenderPerBatch={3}
+          initialNumToRender={3}
+          nestedScrollEnabled
+          keyboardDismissMode="on-drag"
+          removeClippedSubviews={Platform.OS === "android"}
+          onScrollToIndexFailed={(info) => {
+            setTimeout(() => {
+              origList.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true });
+            }, 120);
+          }}
+          contentContainerStyle={{
+            paddingTop: topOffset + (drawBarOpen ? 58 : space.md),
+            paddingBottom: wide ? 110 : PEEK + insets.bottom + 110,
+            paddingHorizontal: space.md,
+            alignItems: "center",
+            gap: GAP,
+            minWidth: zoomedMinWidth,
+          }}
+          ListFooterComponent={<View style={{ width: Math.min(pageWidth, centerAvailW - space.xl) }}>{reviewCard}</View>}
+          renderItem={({ item }) => renderPageCanvas(item)}
+        />
+      )}
+    </PinchZoomContainer>
   );
 
   // Floating GoodNotes Pen/Highlighter & Moonlight Snip-to-Ask Toolbar
@@ -972,16 +1001,25 @@ export default function Reader() {
               flash(!singleSlide ? "가로 한 장씩 보기" : "세로 스크롤 보기");
             }}
           />
-          {wide && (
-            <>
-              <IconButton name="remove-outline" label="축소" size={17} onPress={() => setZoom((z) => Math.max(0.7, +(z - 0.15).toFixed(2)))} />
-              <Pressable onPress={() => setZoom(1)} style={cursorPointer}>
-                <T v="caption" color={c.muted} style={{ minWidth: 36, textAlign: "center" }}>
-                  {Math.round(zoom * 100)}%
-                </T>
-              </Pressable>
-              <IconButton name="add-outline" label="확대" size={17} onPress={() => setZoom((z) => Math.min(2.2, +(z + 0.15).toFixed(2)))} />
-            </>
+          {Math.abs(zoom - 1) > 0.01 && (
+            <Pressable
+              onPress={() => {
+                tap();
+                setZoom(1);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="화면 맞춤 (100%)"
+              style={({ pressed }) => [
+                styles.zoomResetPill,
+                cursorPointer,
+                { backgroundColor: c.brandSoft, opacity: pressed ? 0.75 : 1 },
+              ]}
+            >
+              <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold, fontSize: 12 }}>
+                {Math.round(zoom * 100)}%
+              </T>
+              <Icon name="close-circle" size={14} color={c.brandInk} />
+            </Pressable>
           )}
         </>
       )}
@@ -1028,11 +1066,11 @@ export default function Reader() {
               else setOutlineModal({ open: true, tab: "toc" });
             }}
           />
-          <View style={{ flex: 1, paddingHorizontal: 6 }}>
+          <View style={{ flex: 1, minWidth: 0, paddingHorizontal: 6 }}>
             <T v="h2" numberOfLines={1} style={{ fontSize: 15 }}>
               {doc.title}
             </T>
-            <T v="caption" color={c.muted}>
+            <T v="caption" color={c.muted} numberOfLines={1}>
               {page} / {pages.length}쪽
               {matchedTranscript ? ` · 시험 유력 ${matchedTranscript.examCount}` : ""}
               {searchQuery.trim().length >= 2 ? ` · "${searchQuery.trim()}"` : ""}
@@ -1397,6 +1435,7 @@ const styles = StyleSheet.create({
   pageJumpBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 6 },
   vSep: { width: 1, height: 18, marginHorizontal: 4 },
   openTutorBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, height: 30, borderRadius: radius.pill, marginRight: 2 },
+  zoomResetPill: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, height: 28, borderRadius: radius.pill, marginHorizontal: 2 },
   drawBar: {
     position: "absolute",
     left: space.md,
