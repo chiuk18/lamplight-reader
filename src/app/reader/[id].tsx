@@ -367,6 +367,27 @@ export default function Reader() {
     saveCard(t.term, t.meaning, page, t.term);
   }
 
+  function handleSaveCueCard(cue: TranscriptCue) {
+    saveCard(
+      `[${cue.level === "exam" ? "시험 출제 유력" : "교수님 강조"} · ${cue.pageNo}쪽] ${cue.reason}`,
+      cue.quote.slice(0, 420),
+      cue.pageNo,
+      cue.headline,
+    );
+  }
+
+  function handleSnip(pageNo: number, res: SnipResult) {
+    tap();
+    setPage(pageNo);
+    const posLabel = res.rect.y < 0.35 ? "상단" : res.rect.y > 0.65 ? "하단" : "중앙";
+    const snippet = res.extractedText
+      ? `[${docKind === "slide" ? "슬라이드" : "페이지"} ${pageNo} 선택 영역(${posLabel})]\n"${res.extractedText}"`
+      : `[${docKind === "slide" ? "슬라이드" : "페이지"} ${pageNo} 그래프·도표 ${posLabel} 영역 캡처] 이 그림·수식 부분을 쉽게 해석해 줘`;
+    setDrawTool("off");
+    openAsk(snippet);
+    flash(lang === "ko" ? "선택한 영역을 AI 튜터에게 보냈어요" : "Sent selected region to AI Tutor");
+  }
+
   function openAsk(quoteText?: string) {
     tap();
     if (wide) {
@@ -460,34 +481,6 @@ export default function Reader() {
         </View>
       )}
     </View>
-  );
-
-  const handleSaveCueCard = useCallback(
-    (cue: TranscriptCue) => {
-      saveCard(
-        `[${cue.level === "exam" ? "시험 출제 유력" : "교수님 강조"} · ${cue.pageNo}쪽] ${cue.reason}`,
-        cue.quote.slice(0, 420),
-        cue.pageNo,
-        cue.headline,
-      );
-    },
-    [saveCard],
-  );
-
-  const handleSnip = useCallback(
-    (pageNo: number, res: SnipResult) => {
-      tap();
-      setPage(pageNo);
-      const posLabel =
-        res.rect.y < 0.35 ? "상단" : res.rect.y > 0.65 ? "하단" : "중앙";
-      const snippet = res.extractedText
-        ? `[${docKind === "slide" ? "슬라이드" : "페이지"} ${pageNo} 선택 영역(${posLabel})]\n"${res.extractedText}"`
-        : `[${docKind === "slide" ? "슬라이드" : "페이지"} ${pageNo} 그래프·도표 ${posLabel} 영역 캡처] 이 그림·수식 부분을 쉽게 해석해 줘`;
-      setDrawTool("off");
-      openAsk(snippet);
-      flash(lang === "ko" ? "선택한 영역을 AI 튜터에게 보냈어요" : "Sent selected region to AI Tutor");
-    },
-    [docKind, openAsk, flash, lang],
   );
 
   const body = (
