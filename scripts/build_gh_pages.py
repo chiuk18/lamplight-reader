@@ -49,10 +49,13 @@ index_path = os.path.join(DOCS, "index.html")
 html = open(index_path, encoding="utf-8").read()
 
 pwa_head = (
+    f'<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />'
+    f'<meta http-equiv="Pragma" content="no-cache" />'
+    f'<meta http-equiv="Expires" content="0" />'
     f'<meta name="apple-mobile-web-app-capable" content="yes" />'
     f'<meta name="apple-mobile-web-app-status-bar-style" content="default" />'
     f'<meta name="apple-mobile-web-app-title" content="Lamplight" />'
-    f'<meta name="theme-color" content="#F7F6F2" />'
+    f'<meta name="theme-color" content="#F8F7F4" />'
     f'<link rel="apple-touch-icon" href="{BASE_URL}/apple-touch-icon.png" />'
     f'<link rel="manifest" href="{BASE_URL}/manifest.json" />'
     f'<style>'
