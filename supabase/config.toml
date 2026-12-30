@@ -1,0 +1,14 @@
+# Minimal settings for `npx supabase` (link + deploy). Full options: supabase docs.
+project_id = "reader-app"
+
+[auth]
+site_url = "readerapp://"
+
+[auth.email]
+enable_signup = true
+# 6-digit code login (the email template must show {{ .Token }})
+otp_length = 6
+otp_expiry = 900
+
+[functions.api]
+verify_jwt = true

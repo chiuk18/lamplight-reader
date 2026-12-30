@@ -1,0 +1,9 @@
+{
+  "compilerOptions": { "lib": ["deno.ns", "deno.window", "esnext"], "strict": true },
+  "nodeModulesDir": "none",
+  "lock": false,
+  "tasks": {
+    "test": "deno test tests/server/",
+    "check": "deno check supabase/functions/api/index.ts"
+  }
+}

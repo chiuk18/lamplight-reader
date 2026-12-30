@@ -1,0 +1,538 @@
+[
+ {
+  "page_no": 1,
+  "width": 1240,
+  "height": 1754,
+  "text": "Spacing Out Study Sessions:\nWhy Shorter, Repeated Reviews Beat Cramming\nDemo document written for this app. The study in Section 3 is a made-up example.\nAbstract\nMany students prepare for exams by reading the same notes for hours\nthe night before. This habit feels productive, but it is one of the least\nefficient ways to learn. In this short paper we explain the spacing effect:\nthe finding that people remember information longer when they review\nit in several short sessions spread over time, rather than in one long\nsession. We describe why spacing works, show a simple example study,\nand give practical advice for busy learners.\n1. Introduction\nForgetting is not a sign of a weak memory. It is the normal way the\nbrain clears out information that does not seem important. When we\nread something once, most of it fades within days. Each time we return\nto the same material, however, the memory becomes stronger and fades\nmore slowly. The question for learners is therefore not whether to\nreview, but when.",
+  "items": [
+   {
+    "s": "Spacing Out Study Sessions:",
+    "x": 0.25517,
+    "y": 0.08694,
+    "w": 0.48967,
+    "h": 0.03193,
+    "eol": true
+   },
+   {
+    "s": "Why Shorter, Repeated Reviews Beat Cramming",
+    "x": 0.07966,
+    "y": 0.12913,
+    "w": 0.84069,
+    "h": 0.03193,
+    "eol": true
+   },
+   {
+    "s": "Demo document written for this app. The study in Section 3 is a made-up example.",
+    "x": 0.09274,
+    "y": 0.18093,
+    "w": 0.71962,
+    "h": 0.01724,
+    "eol": true
+   },
+   {
+    "s": "Abstract",
+    "x": 0.09274,
+    "y": 0.22349,
+    "w": 0.12005,
+    "h": 0.02554,
+    "eol": true
+   },
+   {
+    "s": "Many students prepare for exams by reading the same notes for hours",
+    "x": 0.09274,
+    "y": 0.26554,
+    "w": 0.78614,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "the night before. This habit feels productive, but it is one of the least",
+    "x": 0.09274,
+    "y": 0.29575,
+    "w": 0.7715,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "efficient ways to learn. In this short paper we explain the spacing effect:",
+    "x": 0.09274,
+    "y": 0.32597,
+    "w": 0.81323,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "the finding that people remember information longer when they review",
+    "x": 0.09274,
+    "y": 0.35619,
+    "w": 0.8033,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "it in several short sessions spread over time, rather than in one long",
+    "x": 0.09274,
+    "y": 0.3864,
+    "w": 0.7595,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "session. We describe why spacing works, show a simple example study,",
+    "x": 0.09274,
+    "y": 0.41662,
+    "w": 0.80985,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "and give practical advice for busy learners.",
+    "x": 0.09274,
+    "y": 0.44684,
+    "w": 0.48506,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "1. Introduction",
+    "x": 0.09274,
+    "y": 0.49658,
+    "w": 0.20735,
+    "h": 0.02554,
+    "eol": true
+   },
+   {
+    "s": "Forgetting is not a sign of a weak memory. It is the normal way the",
+    "x": 0.09274,
+    "y": 0.53863,
+    "w": 0.7572,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "brain clears out information that does not seem important. When we",
+    "x": 0.09274,
+    "y": 0.56884,
+    "w": 0.76835,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "read something once, most of it fades within days. Each time we return",
+    "x": 0.09274,
+    "y": 0.59906,
+    "w": 0.80257,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "to the same material, however, the memory becomes stronger and fades",
+    "x": 0.09274,
+    "y": 0.62928,
+    "w": 0.80764,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "more slowly. The question for learners is therefore not whether to",
+    "x": 0.09274,
+    "y": 0.65949,
+    "w": 0.73988,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "review, but when.",
+    "x": 0.09274,
+    "y": 0.68971,
+    "w": 0.20039,
+    "h": 0.02235,
+    "eol": true
+   }
+  ]
+ },
+ {
+  "page_no": 2,
+  "width": 1240,
+  "height": 1754,
+  "text": "2. What the spacing effect is\nThe spacing effect describes a simple pattern: the same total study time\nproduces better long-term memory when it is divided into separate\nsessions with gaps between them. Two hours spread across four days\nusually beats two hours in a single evening, even though the effort is\nidentical.\nResearchers explain this with two ideas. First, a gap allows some\nforgetting to happen. When we review after a little forgetting, the brain\nhas to work harder to rebuild the memory, and this extra effort makes\nthe memory more durable. Second, studying on different days links the\nmaterial to different contexts, which gives us more ways to find it later.\nSpacing works best when it is combined with retrieval practice, which\nmeans trying to recall the material from memory instead of simply\nrereading it. Closing the book and writing down the main points, or\nanswering practice questions, are both forms of retrieval. Rereading\nfeels easier, but that feeling of fluency can be misleading.",
+  "items": [
+   {
+    "s": "2. What the spacing effect is",
+    "x": 0.09274,
+    "y": 0.10262,
+    "w": 0.38469,
+    "h": 0.02554,
+    "eol": true
+   },
+   {
+    "s": "The spacing effect describes a simple pattern: the same total study time",
+    "x": 0.09274,
+    "y": 0.14467,
+    "w": 0.80433,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "produces better long-term memory when it is divided into separate",
+    "x": 0.09274,
+    "y": 0.17489,
+    "w": 0.75161,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "sessions with gaps between them. Two hours spread across four days",
+    "x": 0.09274,
+    "y": 0.2051,
+    "w": 0.77749,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "usually beats two hours in a single evening, even though the effort is",
+    "x": 0.09274,
+    "y": 0.23532,
+    "w": 0.7747,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "identical.",
+    "x": 0.09274,
+    "y": 0.26554,
+    "w": 0.10421,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "Researchers explain this with two ideas. First, a gap allows some",
+    "x": 0.09274,
+    "y": 0.30601,
+    "w": 0.73367,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "forgetting to happen. When we review after a little forgetting, the brain",
+    "x": 0.09274,
+    "y": 0.33623,
+    "w": 0.80174,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "has to work harder to rebuild the memory, and this extra effort makes",
+    "x": 0.09274,
+    "y": 0.36645,
+    "w": 0.7822,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "the memory more durable. Second, studying on different days links the",
+    "x": 0.09274,
+    "y": 0.39666,
+    "w": 0.80212,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "material to different contexts, which gives us more ways to find it later.",
+    "x": 0.09274,
+    "y": 0.42688,
+    "w": 0.80519,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "Spacing works best when it is combined with retrieval practice, which",
+    "x": 0.09274,
+    "y": 0.46736,
+    "w": 0.79239,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "means trying to recall the material from memory instead of simply",
+    "x": 0.09274,
+    "y": 0.49758,
+    "w": 0.75081,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "rereading it. Closing the book and writing down the main points, or",
+    "x": 0.09274,
+    "y": 0.52779,
+    "w": 0.76114,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "answering practice questions, are both forms of retrieval. Rereading",
+    "x": 0.09274,
+    "y": 0.55801,
+    "w": 0.76646,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "feels easier, but that feeling of fluency can be misleading.",
+    "x": 0.09274,
+    "y": 0.58823,
+    "w": 0.65008,
+    "h": 0.02235,
+    "eol": true
+   }
+  ]
+ },
+ {
+  "page_no": 3,
+  "width": 1240,
+  "height": 1754,
+  "text": "3. A simple example study\nTo make the idea concrete, imagine a class of 60 students who must\nlearn 40 new vocabulary words. The class is split into two groups of 30.\nBoth groups study for a total of 60 minutes.\nThe massed group studies all 40 words in one 60-minute session on\nMonday. The spaced group studies the same words in three 20-minute\nsessions on Monday, Wednesday and Friday. In every session, both\ngroups use flashcards and test themselves.\nOne week after the last session, all students take the same surprise test.\nIn this example, the spaced group recalls 74% of the words on average,\nwhile the massed group recalls 52%. Right after studying, however, the\nmassed group actually felt more confident.\nThis pattern is typical: cramming can help on a test the next morning,\nbut much of what is learned disappears within a week. Spacing feels\nslower while you are doing it, yet it leaves far more knowledge behind.",
+  "items": [
+   {
+    "s": "3. A simple example study",
+    "x": 0.09274,
+    "y": 0.10262,
+    "w": 0.35578,
+    "h": 0.02554,
+    "eol": true
+   },
+   {
+    "s": "To make the idea concrete, imagine a class of 60 students who must",
+    "x": 0.09274,
+    "y": 0.14467,
+    "w": 0.76532,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "learn 40 new vocabulary words. The class is split into two groups of 30.",
+    "x": 0.09274,
+    "y": 0.17489,
+    "w": 0.81237,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "Both groups study for a total of 60 minutes.",
+    "x": 0.09274,
+    "y": 0.2051,
+    "w": 0.49309,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "The massed group studies all 40 words in one 60-minute session on",
+    "x": 0.09274,
+    "y": 0.24558,
+    "w": 0.76275,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "Monday. The spaced group studies the same words in three 20-minute",
+    "x": 0.09274,
+    "y": 0.2758,
+    "w": 0.79011,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "sessions on Monday, Wednesday and Friday. In every session, both",
+    "x": 0.09274,
+    "y": 0.30601,
+    "w": 0.75712,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "groups use flashcards and test themselves.",
+    "x": 0.09274,
+    "y": 0.33623,
+    "w": 0.47656,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "One week after the last session, all students take the same surprise test.",
+    "x": 0.09274,
+    "y": 0.37671,
+    "w": 0.80101,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "In this example, the spaced group recalls 74% of the words on average,",
+    "x": 0.09274,
+    "y": 0.40693,
+    "w": 0.80411,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "while the massed group recalls 52%. Right after studying, however, the",
+    "x": 0.09274,
+    "y": 0.43714,
+    "w": 0.80539,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "massed group actually felt more confident.",
+    "x": 0.09274,
+    "y": 0.46736,
+    "w": 0.48276,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "This pattern is typical: cramming can help on a test the next morning,",
+    "x": 0.09274,
+    "y": 0.50784,
+    "w": 0.78453,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "but much of what is learned disappears within a week. Spacing feels",
+    "x": 0.09274,
+    "y": 0.53806,
+    "w": 0.77122,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "slower while you are doing it, yet it leaves far more knowledge behind.",
+    "x": 0.09274,
+    "y": 0.56827,
+    "w": 0.80413,
+    "h": 0.02235,
+    "eol": true
+   }
+  ]
+ },
+ {
+  "page_no": 4,
+  "width": 1240,
+  "height": 1754,
+  "text": "4. Practical advice\nStart reviewing early. A useful rule of thumb is to review new material\none day after first learning it, then after three days, then after a week.\nEach successful recall allows the next gap to be longer.\nKeep sessions short and focused. Twenty minutes of active recall is\noften worth more than an hour of passive reading. Mixing several\ntopics in one session can also help, because it forces you to decide\nwhich idea applies to each question.\n5. Limits and conclusion\nSpacing is not magic. It requires planning, and it does not replace\nunderstanding: material that was never understood cannot be\nremembered well, no matter how it is scheduled. Still, for most\nlearners, the cheapest improvement available is to take the hours they\nalready spend studying and spread them out.",
+  "items": [
+   {
+    "s": "4. Practical advice",
+    "x": 0.09274,
+    "y": 0.10262,
+    "w": 0.25169,
+    "h": 0.02554,
+    "eol": true
+   },
+   {
+    "s": "Start reviewing early. A useful rule of thumb is to review new material",
+    "x": 0.09274,
+    "y": 0.14467,
+    "w": 0.79525,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "one day after first learning it, then after three days, then after a week.",
+    "x": 0.09274,
+    "y": 0.17489,
+    "w": 0.78047,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "Each successful recall allows the next gap to be longer.",
+    "x": 0.09274,
+    "y": 0.2051,
+    "w": 0.62225,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "Keep sessions short and focused. Twenty minutes of active recall is",
+    "x": 0.09274,
+    "y": 0.24558,
+    "w": 0.76016,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "often worth more than an hour of passive reading. Mixing several",
+    "x": 0.09274,
+    "y": 0.2758,
+    "w": 0.74068,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "topics in one session can also help, because it forces you to decide",
+    "x": 0.09274,
+    "y": 0.30601,
+    "w": 0.74849,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "which idea applies to each question.",
+    "x": 0.09274,
+    "y": 0.33623,
+    "w": 0.40754,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "5. Limits and conclusion",
+    "x": 0.09274,
+    "y": 0.38597,
+    "w": 0.33521,
+    "h": 0.02554,
+    "eol": true
+   },
+   {
+    "s": "Spacing is not magic. It requires planning, and it does not replace",
+    "x": 0.09274,
+    "y": 0.42802,
+    "w": 0.73909,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "understanding: material that was never understood cannot be",
+    "x": 0.09274,
+    "y": 0.45824,
+    "w": 0.68576,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "remembered well, no matter how it is scheduled. Still, for most",
+    "x": 0.09274,
+    "y": 0.48845,
+    "w": 0.71247,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "learners, the cheapest improvement available is to take the hours they",
+    "x": 0.09274,
+    "y": 0.51867,
+    "w": 0.78445,
+    "h": 0.02235,
+    "eol": true
+   },
+   {
+    "s": "already spend studying and spread them out.",
+    "x": 0.09274,
+    "y": 0.54889,
+    "w": 0.50242,
+    "h": 0.02235,
+    "eol": true
+   }
+  ]
+ }
+]

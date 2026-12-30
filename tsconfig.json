@@ -1,0 +1,33 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "paths": {
+      "@/*": [
+        "./src/*"
+      ],
+      "@/assets/*": [
+        "./assets/*"
+      ]
+    },
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true
+  },
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    ".expo/types/**/*.ts",
+    "expo-env.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "tests",
+    "scripts",
+    "supabase/functions/api",
+    "supabase/functions/_shared/ai_claude.ts",
+    "supabase/functions/_shared/repo_supabase.ts",
+    "supabase/functions/_shared/service.ts",
+    "supabase/functions/_shared/router.ts",
+    "dist"
+  ]
+}
