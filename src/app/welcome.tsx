@@ -31,19 +31,17 @@ export default function Welcome() {
 
   const preview = (
     <View style={[styles.frame, { width: pageW, height: frameH, backgroundColor: c.surface2, borderColor: c.lineStrong }, elevation(c, 3)]}>
-      <View style={{ marginTop: -pageW * 0.03 }}>
-        <PageCanvas
-          page={page}
-          width={pageW}
-          lang="ko"
-          highlights={ex.highlights}
-          active={active}
-          onPressHighlight={(i) => {
-            tap();
-            setActive(i);
-          }}
-        />
-      </View>
+      <PageCanvas
+        page={page}
+        width={pageW}
+        lang="ko"
+        highlights={ex.highlights}
+        active={active}
+        onPressHighlight={(i) => {
+          tap();
+          setActive(i);
+        }}
+      />
     </View>
   );
 

@@ -109,6 +109,7 @@ export default function Settings() {
               앱 테마
             </T>
             <Segmented<ThemeMode>
+              fullWidth
               value={prefs.themeMode}
               onChange={(themeMode) => updatePrefs({ themeMode })}
               options={[
@@ -144,6 +145,7 @@ export default function Settings() {
               원문 PDF 눈부심 완화 틴트
             </T>
             <Segmented<PdfTint>
+              fullWidth
               value={prefs.pdfTint}
               onChange={(pdfTint) => updatePrefs({ pdfTint })}
               options={[
@@ -161,6 +163,7 @@ export default function Settings() {
             기본 설명 언어
           </T>
           <Segmented<Lang>
+            fullWidth
             value={lang}
             onChange={setLang}
             options={[

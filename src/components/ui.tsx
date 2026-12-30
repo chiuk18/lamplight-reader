@@ -120,10 +120,10 @@ export function Card({ children, style }: { children: ReactNode; style?: StylePr
   return <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.line }, style]}>{children}</View>;
 }
 
-export function Segmented<K extends string>({ value, options, onChange, compact }: { value: K; options: { key: K; label: string; icon?: IconName }[]; onChange: (k: K) => void; compact?: boolean }) {
+export function Segmented<K extends string>({ value, options, onChange, compact, fullWidth }: { value: K; options: { key: K; label: string; icon?: IconName }[]; onChange: (k: K) => void; compact?: boolean; fullWidth?: boolean }) {
   const c = useColors();
   return (
-    <View style={[styles.seg, { backgroundColor: c.surface2 }]}>
+    <View style={[styles.seg, fullWidth && { width: "100%" }, { backgroundColor: c.surface2 }]}>
       {options.map((o) => {
         const on = o.key === value;
         return (
@@ -133,7 +133,14 @@ export function Segmented<K extends string>({ value, options, onChange, compact 
             accessibilityLabel={o.label}
             accessibilityState={{ selected: on }}
             onPress={() => onChange(o.key)}
-            style={[styles.segItem, compact && { paddingHorizontal: 10 }, noOutline, cursorPointer, on && [{ backgroundColor: c.surface }, elevation(c, 1)]]}
+            style={[
+              styles.segItem,
+              compact && { paddingHorizontal: 10 },
+              fullWidth && { flex: 1, justifyContent: "center" },
+              noOutline,
+              cursorPointer,
+              on && [{ backgroundColor: c.surface }, elevation(c, 1)],
+            ]}
           >
             {o.icon ? <Ionicons name={o.icon} size={15} color={on ? c.ink : c.muted} /> : null}
             {(!o.icon || !compact) && <Text style={[typo.caption, { color: on ? c.ink : c.muted, fontSize: 13 }]}>{o.label}</Text>}

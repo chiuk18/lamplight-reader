@@ -132,11 +132,7 @@ export default function Library() {
       setDragging(false);
       const file = Array.from(e.dataTransfer?.files ?? []).find((f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
       if (!file) return;
-      if (mode === "demo") {
-        flash(lang === "ko" ? "체험 모드예요. 서버를 연결하면 드래그로 PDF를 바로 올릴 수 있어요." : "Demo mode: connect a server to upload PDFs.");
-        return;
-      }
-      if (!consented) {
+      if (mode === "server" && !consented) {
         requestUploadAfterConsent();
         router.push("/consent");
         return;
@@ -151,20 +147,11 @@ export default function Library() {
       window.removeEventListener("dragleave", onLeave);
       window.removeEventListener("drop", onDrop);
     };
-  }, [mode, consented, lang, up, flash, requestUploadAfterConsent]);
+  }, [mode, consented, up, requestUploadAfterConsent]);
 
   function startUpload() {
     tap();
-    if (mode === "demo") {
-      const msg =
-        lang === "ko"
-          ? "체험 모드에서는 예시 문서로 모든 기능을 체험할 수 있어요. 서버를 연결하면 내 PDF를 올릴 수 있어요."
-          : "In demo mode you can try every feature with the sample paper. Connect your server to upload your own PDFs.";
-      if (Platform.OS === "web") flash(msg);
-      else Alert.alert(lang === "ko" ? "체험 모드" : "Demo mode", msg);
-      return;
-    }
-    if (!consented) {
+    if (mode === "server" && !consented) {
       requestUploadAfterConsent();
       router.push("/consent");
       return;
@@ -311,15 +298,15 @@ export default function Library() {
           <IconButton name="albums-outline" label="플래시카드" onPress={() => router.push("/cards")} badge={dueCards} />
           <IconButton name="settings-outline" label="설정" onPress={() => router.push("/settings")} />
           {wide ? (
-            <Button title={lang === "ko" ? "PDF 올리기" : "Upload PDF"} icon="add" small onPress={busy ? undefined : startUpload} disabled={busy} style={{ marginLeft: 4 }} />
+            <Button title={lang === "ko" ? "PDF 올리기" : "Upload PDF"} kind="brand" icon="add" small onPress={busy ? undefined : startUpload} disabled={busy} style={{ marginLeft: 4 }} />
           ) : (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="PDF 올리기"
               onPress={busy ? undefined : startUpload}
-              style={({ pressed }) => [styles.add, cursorPointer, { backgroundColor: c.primary, opacity: busy ? 0.4 : pressed ? 0.85 : 1 }]}
+              style={({ pressed }) => [styles.add, cursorPointer, { backgroundColor: c.brand, opacity: busy ? 0.4 : pressed ? 0.85 : 1 }]}
             >
-              <Icon name="add" size={23} color={c.onPrimary} />
+              <Icon name="add" size={23} color="#1A1200" />
             </Pressable>
           )}
         </View>
@@ -365,13 +352,14 @@ export default function Library() {
       {/* Hero Dashboard Row: Continue Reading + Study Hub */}
       {featuredDoc && (
         <View style={[styles.heroGrid, { flexDirection: wide ? "row" : "column" }]}>
-          {/* Continue Reading Card */}
+          {/* Continue Reading Card (ONLY apply flex in horizontal wide row so mobile column never collapses!) */}
           <Pressable
             onPress={() => open(featuredDoc.id)}
             style={({ pressed }) => [
               styles.heroCard,
               cursorPointer,
-              { flex: 1.45, backgroundColor: c.surface, borderColor: c.line, transform: [{ scale: pressed ? 0.992 : 1 }] },
+              wide && { flex: 1.45 },
+              { backgroundColor: c.surface, borderColor: c.line, transform: [{ scale: pressed ? 0.992 : 1 }] },
               elevation(c, 2),
             ]}
           >
@@ -399,6 +387,7 @@ export default function Library() {
                 <View style={styles.heroBtns}>
                   <Button
                     title={lang === "ko" ? "계속 읽기" : "Resume"}
+                    kind="brand"
                     icon="book-outline"
                     small
                     onPress={() => open(featuredDoc.id)}
@@ -421,13 +410,13 @@ export default function Library() {
           </Pressable>
 
           {/* Today's Review & Streak Hub */}
-          <View style={[styles.hubCard, { flex: 1, backgroundColor: c.surface, borderColor: c.line }, elevation(c, 1)]}>
+          <View style={[styles.hubCard, wide && { flex: 1 }, { backgroundColor: c.surface, borderColor: c.line }, elevation(c, 1)]}>
             <View style={styles.hubTop}>
-              <View style={{ gap: 2 }}>
+              <View style={{ flex: 1, gap: 2 }}>
                 <T v="caption" color={c.muted}>
                   {lang === "ko" ? "오늘의 학습" : "Today's study"}
                 </T>
-                <T v="title" style={{ fontSize: 19 }}>
+                <T v="title" style={{ fontSize: 18 }}>
                   {dueCards > 0
                     ? lang === "ko"
                       ? `복습할 카드 ${dueCards}장`
@@ -493,45 +482,50 @@ export default function Library() {
 
       {/* Search, Filter & Sort Toolbar */}
       {docs && docs.length > 0 && (
-        <View style={[styles.toolbar, { flexDirection: wide ? "row" : "column" }]}>
-          <View style={{ flex: 1 }}>
-            <SearchInput value={query} onChangeText={setQuery} placeholder={lang === "ko" ? "문서 제목 검색…" : "Search papers…"} />
-          </View>
-          <View style={styles.filterRow}>
-            {(
-              [
-                ["all", lang === "ko" ? "전체" : "All"],
-                ["reading", lang === "ko" ? "읽는 중" : "Reading"],
-                ["done", lang === "ko" ? "완독" : "Done"],
-              ] as const
-            ).map(([k, label]) => {
-              const on = filter === k;
-              return (
-                <Pressable
-                  key={k}
-                  onPress={() => {
-                    select();
-                    setFilter(k);
-                  }}
-                  style={[
-                    styles.filterChip,
-                    cursorPointer,
-                    { backgroundColor: on ? c.primary : c.surface2 },
-                  ]}
-                >
-                  <T v="caption" color={on ? c.onPrimary : c.ink2}>
-                    {label}
-                  </T>
-                </Pressable>
-              );
-            })}
-            <View style={{ flex: 1 }} />
-            <Pressable onPress={nextSort} style={({ pressed }) => [styles.sortBtn, cursorPointer, { backgroundColor: c.surface2, opacity: pressed ? 0.7 : 1 }]}>
-              <Icon name="swap-vertical-outline" size={14} color={c.ink2} />
-              <T v="caption" color={c.ink2}>
-                {sortLabel}
-              </T>
-            </Pressable>
+        <View style={{ gap: space.sm, marginTop: space.xs }}>
+          <T v="caption" color={c.muted}>
+            {lang === "ko" ? `내 문서 (${filteredDocs.length})` : `My papers (${filteredDocs.length})`}
+          </T>
+          <View style={[styles.toolbar, { flexDirection: wide ? "row" : "column" }]}>
+            <View style={wide ? { flex: 1 } : undefined}>
+              <SearchInput value={query} onChangeText={setQuery} placeholder={lang === "ko" ? "문서 제목 검색…" : "Search papers…"} />
+            </View>
+            <View style={styles.filterRow}>
+              {(
+                [
+                  ["all", lang === "ko" ? "전체" : "All"],
+                  ["reading", lang === "ko" ? "읽는 중" : "Reading"],
+                  ["done", lang === "ko" ? "완독" : "Done"],
+                ] as const
+              ).map(([k, label]) => {
+                const on = filter === k;
+                return (
+                  <Pressable
+                    key={k}
+                    onPress={() => {
+                      select();
+                      setFilter(k);
+                    }}
+                    style={[
+                      styles.filterChip,
+                      cursorPointer,
+                      { backgroundColor: on ? c.brand : c.surface2 },
+                    ]}
+                  >
+                    <T v="caption" color={on ? "#1A1200" : c.ink2}>
+                      {label}
+                    </T>
+                  </Pressable>
+                );
+              })}
+              <View style={{ flex: 1 }} />
+              <Pressable onPress={nextSort} style={({ pressed }) => [styles.sortBtn, cursorPointer, { backgroundColor: c.surface2, opacity: pressed ? 0.7 : 1 }]}>
+                <Icon name="swap-vertical-outline" size={14} color={c.ink2} />
+                <T v="caption" color={c.ink2}>
+                  {sortLabel}
+                </T>
+              </Pressable>
+            </View>
           </View>
         </View>
       )}

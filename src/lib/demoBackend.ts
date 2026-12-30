@@ -1,11 +1,13 @@
-// Works with no server: one built-in sample document and hand-written explanations.
+// Works with no server: built-in sample document + full local PDF upload & study in-browser/on-device.
 import "expo-sqlite/localStorage/install";
-import type { Backend, ChatMessage, DocSummary, PageData } from "./backend";
+import type { Backend, ChatMessage, DocSummary, PageData, PageText } from "./backend";
 import { DEMO_EXPLANATIONS } from "./demo/explanations";
 import { demoRecallPlan } from "./demo/recall";
 import { demoPassage } from "./demo/passages";
 import pagesJson from "./demo/pages.json";
 import { getDemoProOverride } from "./subscription";
+import { paragraphsOf } from "../../supabase/functions/_shared/paragraphs.ts";
+import { joinItems } from "../../supabase/functions/_shared/text.ts";
 import {
   cardsFromGrade,
   DEFAULT_PROGRESS,
@@ -16,13 +18,14 @@ import {
   reviewSchedule,
   reviewScheduleByRating,
   type RecallLevel,
+  type RecallPlan,
+  type RecallSection,
   type ReviewRating,
   type SectionProgress,
 } from "../../supabase/functions/_shared/recall.ts";
 import { PLAN_LIMITS } from "../../supabase/functions/_shared/limits.ts";
-import type { DocMap, Lang, TextItem } from "../../supabase/functions/_shared/types.ts";
+import type { DocMap, Highlight, Lang, PageExplanation, Term, TextItem } from "../../supabase/functions/_shared/types.ts";
 
-// demo review progress and cards stay on this device
 const PROGRESS_KEY = "demo.recall.progress.v2";
 const DEMO_START: RecallLevel[] = [1, 2, 3, 4];
 const CARDS_KEY = "demo.recall.cards";
@@ -103,7 +106,171 @@ export const CHAT_SUGGESTIONS: Record<Lang, string[]> = {
   en: ["Sum up this page in one line", "Give me one more example", "What is the key sentence?"],
 };
 
-function demoAnswer(page: number, lang: Lang, message: string): string {
+// In-memory store for locally uploaded PDFs during a demo/offline session
+interface LocalDoc {
+  summary: DocSummary;
+  fileHash: string;
+  pages: PageData[];
+  docMap: DocMap | null;
+  chat: ChatMessage[];
+}
+
+const localDocs = new Map<string, LocalDoc>();
+
+function buildLocalDocMap(title: string, pages: PageData[]): DocMap {
+  const outline: Array<{ page: number; heading: string }> = [];
+  for (const p of pages) {
+    const paras = paragraphsOf(p.items);
+    for (const para of paras) {
+      if (para.heading && para.text.length >= 3 && para.text.length <= 90) {
+        outline.push({ page: p.pageNo, heading: para.text });
+        if (outline.length >= 30) break;
+      }
+    }
+    if (outline.length >= 30) break;
+  }
+  const firstText = (pages[0]?.text ?? "").replace(/\s+/g, " ").trim();
+  const sentences = firstText.split(/(?<=[.!?])\s+/).filter((s) => s.length > 25);
+  const summary = sentences.slice(0, 3).join(" ").slice(0, 420) || `${title} (${pages.length}쪽)`;
+  return {
+    title,
+    summary,
+    outline: outline.length ? outline : pages.map((p) => ({ page: p.pageNo, heading: `Page ${p.pageNo}` })).slice(0, 20),
+    snippets: pages.map((p) => p.text.slice(0, 200)),
+  };
+}
+
+function buildLocalExplanation(doc: LocalDoc, pageNo: number, lang: Lang): PageExplanation {
+  const p = doc.pages.find((x) => x.pageNo === pageNo);
+  const text = (p?.text ?? "").replace(/\s+/g, " ").trim();
+  const paras = p ? paragraphsOf(p.items).filter((x) => !x.heading && x.text.length > 30) : [];
+  const sentences = text.split(/(?<=[.!?])\s+/).filter((s) => s.trim().split(/\s+/).length >= 5);
+
+  const gist =
+    sentences[0]?.slice(0, 180) ||
+    (lang === "ko" ? `${pageNo}쪽의 원문 내용을 확인해 보세요.` : `Review the content on page ${pageNo}.`);
+
+  const highlights: Highlight[] = [];
+  const kinds: Highlight["kind"][] = ["claim", "definition", "result"];
+  for (let i = 0; i < Math.min(3, sentences.length); i++) {
+    const words = sentences[i].trim().split(/\s+/).slice(0, 14).join(" ");
+    if (words.split(/\s+/).length >= 3) {
+      highlights.push({
+        phrase: words,
+        kind: kinds[i % kinds.length],
+        note:
+          lang === "ko"
+            ? `${pageNo}쪽 핵심 문장입니다. Supabase + Claude 서버를 연결하면 쉬운 한국어 과외 해설이 자동으로 붙습니다.`
+            : `Key sentence on page ${pageNo}. Connect Supabase + Claude for full AI tutor commentary.`,
+      });
+    }
+  }
+
+  const termMatches = Array.from(new Set((text.match(/\b[A-Z][a-zA-Z-]{3,}(?:\s+[A-Z][a-zA-Z-]{2,})?\b/g) ?? []).slice(0, 12)));
+  const terms: Term[] = termMatches.slice(0, 4).map((t) => ({
+    term: t,
+    meaning: lang === "ko" ? `${pageNo}쪽에서 다루는 주요 개념/표현입니다.` : `Key concept mentioned on page ${pageNo}.`,
+  }));
+
+  const simple =
+    paras.length > 0
+      ? (lang === "ko"
+          ? `**로컬 PDF 미리보기 모드**로 ${pageNo}쪽의 텍스트(${paras.length}개 문단)를 추출했습니다.\n\n${paras
+              .slice(0, 2)
+              .map((x) => `• ${x.text.slice(0, 220)}${x.text.length > 220 ? "…" : ""}`)
+              .join("\n\n")}\n\n서버(Supabase + Claude API)를 연결하면 모든 페이지의 자연스러운 한국어 튜터 해설과 문단 번역이 자동 생성됩니다.`
+          : `Extracted ${paras.length} paragraphs on page ${pageNo} locally.\n\n${paras
+              .slice(0, 2)
+              .map((x) => `• ${x.text.slice(0, 220)}${x.text.length > 220 ? "…" : ""}`)
+              .join("\n\n")}`)
+      : lang === "ko"
+        ? "이 페이지는 이미지·도표 위주이거나 추출된 텍스트가 적습니다. 원문 보기로 확인해 주세요."
+        : "This page is mostly figures or scanned images. Check Original view.";
+
+  const context =
+    pageNo === 1
+      ? lang === "ko"
+        ? `전체 ${doc.pages.length}쪽 문서의 첫 페이지입니다. 다음 내용은 2쪽에서 이어집니다.`
+        : `First page of ${doc.pages.length}. Continues on p.2.`
+      : lang === "ko"
+        ? `${pageNo - 1}쪽의 흐름을 이어받아 핵심 내용을 전개합니다.${pageNo < doc.pages.length ? ` 다음은 ${pageNo + 1}쪽을 확인해 보세요.` : " 문서의 마지막 페이지입니다."}`
+        : `Follows from p.${pageNo - 1}.${pageNo < doc.pages.length ? ` Next: p.${pageNo + 1}.` : " Final page."}`;
+
+  return {
+    importance: pageNo === 1 ? 5 : 3,
+    gist,
+    simple,
+    context,
+    example:
+      lang === "ko"
+        ? "오른쪽 'AI 질문' 탭이나 '읽기' 모드에서 문단을 눌러 메모·플래시카드로 바로 저장해 보세요."
+        : "Tap any paragraph in Reading mode to bookmark, add notes, or turn it into a flashcard.",
+    terms,
+    highlights,
+  };
+}
+
+function buildLocalRecallPlan(doc: LocalDoc, lang: Lang): RecallPlan {
+  const sections: RecallSection[] = [];
+  const step = Math.max(1, Math.ceil(doc.pages.length / 4));
+  for (let start = 0; start < doc.pages.length; start += step) {
+    const chunk = doc.pages.slice(start, start + step);
+    const pageNums = chunk.map((p) => p.pageNo);
+    const firstHeading =
+      doc.docMap?.outline.find((o) => pageNums.includes(o.page))?.heading ||
+      (lang === "ko" ? `파트 ${sections.length + 1} (${pageNums[0]}~${pageNums[pageNums.length - 1]}쪽)` : `Part ${sections.length + 1} (p.${pageNums[0]}–${pageNums[pageNums.length - 1]})`);
+
+    const cloze: RecallSection["cloze"] = [];
+    const points: RecallSection["points"] = [];
+
+    for (const p of chunk) {
+      const sents = p.text
+        .replace(/\s+/g, " ")
+        .split(/(?<=[.!?])\s+/)
+        .filter((s) => s.length >= 40 && s.length <= 220);
+      for (const s of sents.slice(0, 2)) {
+        const words = s.match(/\b[A-Za-z]{5,}\b/g) ?? [];
+        const answer = words.sort((a, b) => b.length - a.length)[0];
+        if (answer && cloze.length < 3) {
+          cloze.push({ sentence: s, answer, page: p.pageNo });
+        }
+        if (points.length < 3) {
+          const kw = words.slice(0, 3);
+          points.push({
+            id: `lp${sections.length}_${points.length}`,
+            cue: lang === "ko" ? `${p.pageNo}쪽에서 "${answer ?? "핵심 개념"}"에 대해 설명한 내용은?` : `What does page ${p.pageNo} say about "${answer ?? "the main point"}"?`,
+            text: s,
+            keywords: kw.length ? kw : [s.slice(0, 12)],
+            page: p.pageNo,
+            quote: s.slice(0, 80),
+          });
+        }
+      }
+    }
+
+    if (points.length === 0) {
+      points.push({
+        id: `lp${sections.length}_0`,
+        cue: lang === "ko" ? `${firstHeading}의 핵심 내용을 떠올려 보세요.` : `Recall the main point of ${firstHeading}.`,
+        text: chunk[0]?.text.slice(0, 180) || firstHeading,
+        keywords: [firstHeading.slice(0, 10)],
+        page: pageNums[0],
+        quote: "",
+      });
+    }
+    sections.push({ title: firstHeading, pages: pageNums, cloze, points });
+  }
+  return { title: doc.summary.title, sections };
+}
+
+function demoAnswer(page: number, lang: Lang, message: string, local?: LocalDoc): string {
+  if (local) {
+    const p = local.pages.find((x) => x.pageNo === page);
+    const snippet = (p?.text ?? "").replace(/\s+/g, " ").trim().slice(0, 260);
+    return lang === "ko"
+      ? `**${page}쪽 원문 발췌**\n\n> ${snippet || "(텍스트 없음)"}\n\n로컬 미리보기 모드입니다. Supabase + Claude API를 연결하면 이 페이지를 바탕으로 자유로운 심화 Q&A가 동작합니다.`
+      : `**Page ${page} excerpt**\n\n> ${snippet || "(No text)"}\n\nConnect Supabase + Claude API for full interactive Q&A.`;
+  }
   const e = DEMO_EXPLANATIONS[page - 1]?.[lang];
   if (!e) return "";
   const s = CHAT_SUGGESTIONS[lang];
@@ -121,82 +288,179 @@ export function createDemoBackend(): Backend {
   return {
     kind: "demo",
     async listDocuments() {
-      return [demoDoc()];
+      const locals = Array.from(localDocs.values())
+        .map((d) => d.summary)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      return [...locals, demoDoc()];
     },
-    async getDocument() {
+    async getDocument(id) {
+      const local = localDocs.get(id);
+      if (local) {
+        return { doc: local.summary, pages: local.pages, docMap: local.docMap };
+      }
       return { doc: demoDoc(), pages: DEMO_PAGES, docMap: { ...DEMO_DOC_MAP, title: demoTitle() } };
     },
-    async peekExplanation(_id, page, lang) {
+    async peekExplanation(id, page, lang) {
+      const local = localDocs.get(id);
+      if (local) return buildLocalExplanation(local, page, lang);
       return DEMO_EXPLANATIONS[page - 1]?.[lang] ?? null;
     },
-    async getExplanation(_id, page, lang) {
-      await wait(180);
+    async getExplanation(id, page, lang) {
+      await wait(140);
+      const local = localDocs.get(id);
+      if (local) return buildLocalExplanation(local, page, lang);
       return DEMO_EXPLANATIONS[page - 1][lang];
     },
-    async chatHistory() {
+    async chatHistory(id) {
+      const local = localDocs.get(id);
+      if (local) return [...local.chat];
       return readJSON<ChatMessage[]>(CHAT_KEY, []);
     },
-    async chat(_id, page, lang, message) {
-      await wait(420);
-      const reply = demoAnswer(page, lang, message);
-      const history = readJSON<ChatMessage[]>(CHAT_KEY, []);
-      history.push({ role: "user", content: message, pageNo: page }, { role: "assistant", content: reply, pageNo: page });
-      writeJSON(CHAT_KEY, history);
+    async chat(id, page, lang, message) {
+      await wait(320);
+      const local = localDocs.get(id);
+      const reply = demoAnswer(page, lang, message, local);
+      if (local) {
+        local.chat.push({ role: "user", content: message, pageNo: page }, { role: "assistant", content: reply, pageNo: page });
+      } else {
+        const history = readJSON<ChatMessage[]>(CHAT_KEY, []);
+        history.push({ role: "user", content: message, pageNo: page }, { role: "assistant", content: reply, pageNo: page });
+        writeJSON(CHAT_KEY, history);
+      }
       return reply;
     },
-    async clearChat() {
+    async clearChat(id) {
+      const local = localDocs.get(id);
+      if (local) {
+        local.chat = [];
+        return;
+      }
       writeJSON(CHAT_KEY, []);
     },
-    async renameDocument(_id, title) {
+    async renameDocument(id, title) {
       const clean = title.trim().slice(0, 200);
       if (!clean) return;
+      const local = localDocs.get(id);
+      if (local) {
+        local.summary.title = clean;
+        if (local.docMap) local.docMap.title = clean;
+        return;
+      }
       try {
         localStorage.setItem(TITLE_KEY, clean);
       } catch {
         // best effort
       }
     },
-    async passage(_id, _page, lang, text, mode) {
-      await wait(360);
+    async passage(id, _page, lang, text, mode) {
+      await wait(280);
+      if (localDocs.has(id)) {
+        return lang === "ko"
+          ? `**선택한 문단 (${mode === "translate" ? "번역 미리보기" : "핵심 요약"})**\n\n> ${text.slice(0, 240)}${text.length > 240 ? "…" : ""}\n\nSupabase + Claude 서버를 연결하면 이 문단의 자연스러운 한국어 번역과 쉬운 풀이가 바로 생성됩니다.`
+          : `**Selected passage**\n\n> ${text.slice(0, 240)}${text.length > 240 ? "…" : ""}\n\nConnect Supabase + Claude for live AI explanation.`;
+      }
       return demoPassage(text, mode, lang);
     },
-    async recallPlan(_id, lang) {
-      await wait(250);
-      const plan = demoRecallPlan(lang);
-      const saved = readJSON<Record<number, SectionProgress>>(PROGRESS_KEY, {});
-      return { plan, progress: plan.sections.map((_, i) => saved[i] ?? { ...DEFAULT_PROGRESS, level: DEMO_START[i] ?? 1 }) };
+    // Local in-browser / on-device PDF upload in Demo mode!
+    async startUpload(input) {
+      for (const [id, d] of localDocs.entries()) {
+        if (d.fileHash === input.fileHash && d.summary.status === "ready") {
+          return { documentId: id, existing: true, status: "ready" };
+        }
+      }
+      const id = `local-${Date.now()}`;
+      localDocs.set(id, {
+        summary: {
+          id,
+          title: input.title,
+          pageCount: input.pageCount,
+          status: "uploading",
+          createdAt: new Date().toISOString(),
+        },
+        fileHash: input.fileHash,
+        pages: [],
+        docMap: null,
+        chat: [],
+      });
+      return { documentId: id, existing: false, status: "uploading" };
     },
-    async gradeRecall(_id, lang, section, level, answer) {
-      await wait(level === 1 ? 260 : 750);
-      const sec = demoRecallPlan(lang).sections[section];
+    async uploadPageText(documentId, p: PageText) {
+      const d = localDocs.get(documentId);
+      if (!d) return;
+      const { text } = joinItems(p.items);
+      const existing = d.pages.find((x) => x.pageNo === p.pageNo);
+      if (existing) {
+        existing.width = p.width;
+        existing.height = p.height;
+        existing.text = text;
+        existing.items = p.items;
+      } else {
+        d.pages.push({ pageNo: p.pageNo, image: { uri: "" }, width: p.width, height: p.height, text, items: p.items });
+        d.pages.sort((a, b) => a.pageNo - b.pageNo);
+      }
+    },
+    async uploadPageImage(documentId, pageNo, jpegBase64) {
+      const d = localDocs.get(documentId);
+      if (!d) return;
+      const uri = `data:image/jpeg;base64,${jpegBase64}`;
+      const p = d.pages.find((x) => x.pageNo === pageNo);
+      if (p) p.image = { uri };
+      if (pageNo === 1) d.summary.thumb = { uri };
+    },
+    async prepare(documentId) {
+      const d = localDocs.get(documentId);
+      if (!d) return;
+      d.docMap = buildLocalDocMap(d.summary.title, d.pages);
+      d.summary.status = "ready";
+    },
+    async recallPlan(id, lang) {
+      await wait(200);
+      const local = localDocs.get(id);
+      const plan = local ? buildLocalRecallPlan(local, lang) : demoRecallPlan(lang);
+      const key = local ? `${PROGRESS_KEY}.${id}` : PROGRESS_KEY;
+      const saved = readJSON<Record<number, SectionProgress>>(key, {});
+      return {
+        plan,
+        progress: plan.sections.map((_, i) => saved[i] ?? { ...DEFAULT_PROGRESS, level: local ? 1 : DEMO_START[i] ?? 1 }),
+      };
+    },
+    async gradeRecall(id, lang, section, level, answer) {
+      await wait(level === 1 ? 220 : 600);
+      const local = localDocs.get(id);
+      const plan = local ? buildLocalRecallPlan(local, lang) : demoRecallPlan(lang);
+      const sec = plan.sections[section];
       const grade = level === 1 ? gradeCloze(sec, answer.blanks ?? [], lang) : gradeByKeywords(sec, answer, level, lang);
-      const saved = readJSON<Record<number, SectionProgress>>(PROGRESS_KEY, {});
-      const prev = saved[section] ?? { ...DEFAULT_PROGRESS, level: DEMO_START[section] ?? 1 };
+      const key = local ? `${PROGRESS_KEY}.${id}` : PROGRESS_KEY;
+      const saved = readJSON<Record<number, SectionProgress>>(key, {});
+      const prev = saved[section] ?? { ...DEFAULT_PROGRESS, level: local ? 1 : DEMO_START[section] ?? 1 };
       const next = nextLevel(level, grade.score);
       saved[section] = { level: next, lastScore: grade.score, attempts: prev.attempts + 1, at: new Date().toISOString() };
-      writeJSON(PROGRESS_KEY, saved);
+      writeJSON(key, saved);
       const cards = readJSON<Flashcard[]>(CARDS_KEY, []);
       let added = 0;
       const nowISO = new Date().toISOString();
       for (const c of cardsFromGrade(sec, grade)) {
-        if (cards.some((x) => x.front === c.front)) continue;
-        cards.push({ id: `demo-card-${Date.now()}-${added}`, documentId: DEMO_ID, ...c, box: 1, dueAt: nowISO, createdAt: nowISO });
+        if (cards.some((x) => x.documentId === id && x.front === c.front)) continue;
+        cards.push({ id: `demo-card-${Date.now()}-${added}`, documentId: id, ...c, box: 1, dueAt: nowISO, createdAt: nowISO });
         added++;
       }
       writeJSON(CARDS_KEY, cards);
       return { grade, nextLevel: next, cardsAdded: added };
     },
-    async cards() {
-      return readJSON<Flashcard[]>(CARDS_KEY, []).sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+    async cards(documentId) {
+      const list = readJSON<Flashcard[]>(CARDS_KEY, []);
+      const filtered = documentId ? list.filter((c) => c.documentId === documentId) : list;
+      return filtered.sort((a, b) => a.dueAt.localeCompare(b.dueAt));
     },
     async addCard(documentId, card) {
       const cards = readJSON<Flashcard[]>(CARDS_KEY, []);
-      const existing = cards.find((x) => x.documentId === documentId && x.front === card.front.trim());
+      const docId = documentId || DEMO_ID;
+      const existing = cards.find((x) => x.documentId === docId && x.front === card.front.trim());
       if (existing) return existing;
       const nowISO = new Date().toISOString();
       const created: Flashcard = {
         id: `demo-card-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        documentId: documentId || DEMO_ID,
+        documentId: docId,
         front: card.front.trim().slice(0, 600),
         back: card.back.trim().slice(0, 600),
         page: Math.max(1, card.page || 1),
@@ -229,8 +493,8 @@ export function createDemoBackend(): Backend {
     async removeCard(cardId) {
       writeJSON(CARDS_KEY, readJSON<Flashcard[]>(CARDS_KEY, []).filter((x) => x.id !== cardId));
     },
-    async deleteDocument() {
-      // Sample document cannot be permanently removed in demo mode
+    async deleteDocument(id) {
+      if (localDocs.has(id)) localDocs.delete(id);
     },
     async usage() {
       const pro = getDemoProOverride();
@@ -238,7 +502,7 @@ export function createDemoBackend(): Backend {
       const l = PLAN_LIMITS[plan];
       return {
         plan,
-        docsUsed: 1,
+        docsUsed: 1 + localDocs.size,
         docsLimit: l.docs,
         windowDays: l.windowDays,
         maxPages: l.maxPages,

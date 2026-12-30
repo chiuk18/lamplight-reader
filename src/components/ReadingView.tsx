@@ -265,7 +265,7 @@ export function PassagePanel({
   return (
     <View style={[styles.panel, { backgroundColor: c.surface, borderColor: c.lineStrong, maxHeight }, elevation(c, 3)]}>
       <View style={styles.panelBar}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: "center" }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1, minWidth: 0 }} contentContainerStyle={{ gap: 6, alignItems: "center", paddingRight: 4 }}>
           {(
             [
               ["explain", "bulb-outline", l.explain],
@@ -274,22 +274,22 @@ export function PassagePanel({
           ).map(([m, icon, label]) => (
             <Pressable key={m} accessibilityRole="button" accessibilityLabel={label} onPress={() => onAction(m)} style={({ pressed }) => [styles.action, cursorPointer, { backgroundColor: c.primary, opacity: pressed ? 0.8 : 1 }]}>
               <Icon name={icon} size={14} color={c.onPrimary} />
-              <Text style={[typo.caption, { color: c.onPrimary, fontSize: 13 }]}>{label}</Text>
+              <Text style={[typo.caption, { color: c.onPrimary, fontSize: 12.5 }]}>{label}</Text>
             </Pressable>
           ))}
           <Pressable accessibilityRole="button" accessibilityLabel={l.ask} onPress={onAsk} style={({ pressed }) => [styles.action, cursorPointer, { backgroundColor: c.surface2, opacity: pressed ? 0.8 : 1 }]}>
             <Icon name="chatbubble-outline" size={14} color={c.ink} />
-            <Text style={[typo.caption, { color: c.ink, fontSize: 13 }]}>{l.ask}</Text>
+            <Text style={[typo.caption, { color: c.ink, fontSize: 12.5 }]}>{l.ask}</Text>
           </Pressable>
           {onSaveCard && (
             <Pressable accessibilityRole="button" accessibilityLabel={l.card} onPress={onSaveCard} style={({ pressed }) => [styles.action, cursorPointer, { backgroundColor: c.brandSoft, opacity: pressed ? 0.8 : 1 }]}>
               <Icon name="albums-outline" size={14} color={c.brandInk} />
-              <Text style={[typo.caption, { color: c.brandInk, fontSize: 13 }]}>{l.card}</Text>
+              <Text style={[typo.caption, { color: c.brandInk, fontSize: 12.5 }]}>{lang === "ko" ? "카드" : "Card"}</Text>
             </Pressable>
           )}
         </ScrollView>
-        <Pressable accessibilityRole="button" accessibilityLabel={lang === "ko" ? "닫기" : "Close"} onPress={onClose} hitSlop={10} style={styles.close}>
-          <Icon name="close" size={18} color={c.muted} />
+        <Pressable accessibilityRole="button" accessibilityLabel={lang === "ko" ? "닫기" : "Close"} onPress={onClose} hitSlop={10} style={[styles.close, cursorPointer, { backgroundColor: c.surface2 }]}>
+          <Icon name="close" size={16} color={c.ink2} />
         </Pressable>
       </View>
       {results.length > 0 && (
@@ -305,14 +305,14 @@ export function PassagePanel({
 
 const styles = StyleSheet.create({
   panel: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
-  panelBar: { flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.md },
-  close: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
+  panelBar: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.md, paddingVertical: 10 },
+  close: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", flexShrink: 0 },
   page: { paddingHorizontal: space.xl, paddingBottom: space.md },
   divider: { flexDirection: "row", alignItems: "center", gap: space.md, marginVertical: space.lg },
   pageBadge: { flexDirection: "row", alignItems: "center", gap: 4 },
   rule: { flex: 1, height: StyleSheet.hairlineWidth },
   para: { borderRadius: radius.md, borderWidth: 1, borderColor: "transparent", marginHorizontal: -space.md, paddingHorizontal: space.md, paddingVertical: space.sm },
   actions: { flexDirection: "row", gap: 6, marginTop: space.sm, flexWrap: "wrap" },
-  action: { flexDirection: "row", alignItems: "center", gap: 5, height: 34, paddingHorizontal: 12, borderRadius: radius.pill },
+  action: { flexDirection: "row", alignItems: "center", gap: 4, height: 34, paddingHorizontal: 11, borderRadius: radius.pill },
   result: { marginTop: space.md, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.lg },
 });

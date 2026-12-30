@@ -555,8 +555,8 @@ export default function Reader() {
     />
   );
 
-  // Floating Zoom & Quick Page Navigation Bar (iPad/Mac & Mobile when not immersed)
-  const navPill = (!immersed || wide) && (
+  // Floating Zoom & Quick Page Navigation Bar (hidden on mobile whenever tutor sheet is expanded!)
+  const navPill = (wide || (!immersed && (snap === "peek" || snap === "closed"))) && (
     <View
       style={[
         styles.navPill,

@@ -471,7 +471,7 @@ export default function Review() {
           {cardCount > 0 && <Button title={L.reviewCards(cardCount)} icon="albums-outline" onPress={() => router.push({ pathname: "/cards", params: { doc: id } })} />}
           <View style={{ flexDirection: "row", gap: space.sm }}>
             <Button title={L.reread} kind="secondary" style={{ flex: 1 }} onPress={() => router.replace({ pathname: "/reader/[id]", params: { id } })} />
-            <Button title={L.library} kind="ghost" style={{ flex: 1 }} onPress={() => router.dismissTo("/library")} />
+            <Button title={L.library} kind="secondary" style={{ flex: 1 }} onPress={() => router.dismissTo("/library")} />
           </View>
         </BottomBar>
       </SafeAreaView>
