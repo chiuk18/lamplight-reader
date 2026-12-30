@@ -75,3 +75,18 @@ export interface Rect {
   w: number;
   h: number;
 }
+
+export interface ParagraphTranslation {
+  /** Paragraph index on the page (matching paragraphsOf(page.items)) */
+  index: number;
+  /** Natural translated text (Korean or plain English) */
+  translation: string;
+  /** Short tutor-style commentary explaining why it matters */
+  explanation: string;
+}
+
+export interface PageTranslation {
+  page: number;
+  lang: Lang;
+  items: ParagraphTranslation[];
+}

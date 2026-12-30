@@ -1,40 +1,41 @@
+import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { paragraphs } from "../../supabase/functions/_shared/explanation.ts";
 import type { Highlight, Lang, PageExplanation, Term } from "../../supabase/functions/_shared/types.ts";
-import { font, HL, radius, space, useColors } from "../theme";
+import { elevation, font, HL, radius, space, useColors } from "../theme";
 import { MarkdownText } from "./MarkdownText";
-import { Button, cursorPointer, Icon, Skeleton, T, type IconName } from "./ui";
+import { Button, Chip, cursorPointer, Icon, Segmented, Skeleton, T } from "./ui";
 
 export const PANEL_TEXT = {
   ko: {
     tutor: "튜터 해설",
-    simple: "쉽게 풀면",
-    context: "앞뒤 연결",
-    example: "예를 들면",
-    terms: "핵심 용어",
-    keys: "꼭 읽을 문장",
-    wait: "이 페이지를 읽고 있어요",
+    simple: "쉬운 핵심 풀이",
+    context: "앞뒤 흐름 연결",
+    example: "쉬운 일상 비유",
+    terms: "핵심 용어 사전",
+    keys: "꼭 읽을 핵심 문장",
+    wait: "이 페이지를 분석하고 있어요",
     fail: "설명을 아직 못 만들었어요. 연결을 확인하고 다시 시도해 주세요.",
     retry: "다시 시도",
-    ai: "AI가 만든 설명이라 틀릴 수 있어요. 중요한 내용은 원문으로 확인해 주세요.",
+    ai: "AI 해설은 핵심 이해를 돕는 참고 자료예요. 정확한 인용은 원문을 확인해 주세요.",
     ask: "이 페이지에 대해 질문하기",
-    addCard: "+ 카드",
-    imp: ["가볍게 훑어도 돼요", "가볍게 훑어도 돼요", "알아 두면 좋아요", "중요한 페이지", "핵심 페이지", "핵심 페이지"],
+    addCard: "카드 저장",
+    imp: ["참고 페이지", "참고 페이지", "알아두면 좋아요", "중요한 페이지", "핵심 페이지", "핵심 페이지"],
   },
   en: {
     tutor: "Tutor notes",
-    simple: "In plain words",
+    simple: "Plain explanation",
     context: "How it connects",
-    example: "For example",
-    terms: "Key terms",
-    keys: "Sentences to read closely",
-    wait: "Reading this page",
-    fail: "The explanation is not ready yet. Check the connection and try again.",
+    example: "Everyday analogy",
+    terms: "Key vocabulary",
+    keys: "Key sentences",
+    wait: "Analyzing this page",
+    fail: "The explanation is not ready yet. Check your connection and try again.",
     retry: "Try again",
-    ai: "Made by AI and can be wrong. Check important points in the original.",
+    ai: "AI notes help comprehension. Verify exact citations in the original.",
     ask: "Ask about this page",
-    addCard: "+ Card",
-    imp: ["Skim", "Skim", "Good to know", "Important page", "Core page", "Core page"],
+    addCard: "Save card",
+    imp: ["Skim", "Skim", "Good to know", "Important", "Core page", "Core page"],
   },
 };
 
@@ -42,22 +43,13 @@ export function importanceTone(n: number) {
   return n >= 4 ? "high" : n === 3 ? "mid" : "low";
 }
 
-function Section({ icon, title, children }: { icon: IconName; title: string; children: React.ReactNode }) {
-  const c = useColors();
-  return (
-    <View style={{ gap: space.sm }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Icon name={icon} size={15} color={c.muted} />
-        <T v="caption" color={c.muted}>
-          {title}
-        </T>
-      </View>
-      {children}
-    </View>
-  );
-}
+type PanelTab = "guide" | "quotes" | "terms";
 
-/** The scrolling part of the tutor sheet. The gist sits in the sheet header. */
+/**
+ * Editorial, high-readability Tutor Explanation Panel.
+ * Uses structured sub-tabs (쉬운 해설 / 핵심 문장 / 용어) + numbered point cards + generous 1.75x Korean typography
+ * so nothing ever feels like a cramped wall of text.
+ */
 export function ExplanationBody({
   lang,
   data,
@@ -85,46 +77,151 @@ export function ExplanationBody({
 }) {
   const c = useColors();
   const l = PANEL_TEXT[lang];
+  const [tab, setTab] = useState<PanelTab>("guide");
+
   if (!data) {
     return (
       <View style={styles.wrap}>
         {error ? (
-          <View style={{ gap: space.md, alignItems: "flex-start" }}>
+          <View style={[styles.card, { backgroundColor: c.surface2, borderColor: c.line }]}>
             <T color={c.ink2}>{l.fail}</T>
-            <Button title={l.retry} icon="refresh" kind="secondary" small onPress={onRetry} />
+            <Button title={l.retry} icon="refresh" kind="secondary" small onPress={onRetry} style={{ alignSelf: "flex-start" }} />
           </View>
         ) : (
-          <View style={{ gap: space.xl }}>
+          <View style={{ gap: space.lg }}>
             <Skeleton lines={3} widths={["40%", "100%", "86%"]} />
             <Skeleton lines={4} />
-            <Skeleton lines={2} widths={["100%", "50%"]} />
+            <Skeleton lines={2} widths={["100%", "55%"]} />
           </View>
         )}
       </View>
     );
   }
-  const refs = Array.from(new Set((data.context.match(/(\d+)\s*(?:쪽|페이지)|p\.?\s?(\d+)|page (\d+)/gi) ?? []).map((m) => Number(m.match(/\d+/)![0])))).filter((n) => n >= 1 && n <= pageCount);
+
+  const refs = Array.from(
+    new Set(
+      (data.context.match(/(\d+)\s*(?:쪽|페이지)|p\.?\s?(\d+)|page (\d+)/gi) ?? []).map((m) => Number(m.match(/\d+/)![0])),
+    ),
+  ).filter((n) => n >= 1 && n <= pageCount);
+
+  const simplePoints = paragraphs(data.simple);
+
   return (
     <View style={styles.wrap}>
-      {data.highlights.length > 0 && (
-        <Section icon="color-wand-outline" title={l.keys}>
+      {/* Clean Sub-Tab Switcher for Zero Wall-of-Text */}
+      <Segmented<PanelTab>
+        fullWidth
+        value={tab}
+        onChange={setTab}
+        options={[
+          { key: "guide", label: lang === "ko" ? "쉬운 해설" : "Guide" },
+          { key: "quotes", label: lang === "ko" ? `핵심 문장 ${data.highlights.length}` : `Quotes ${data.highlights.length}` },
+          { key: "terms", label: lang === "ko" ? `용어 ${data.terms.length}` : `Terms ${data.terms.length}` },
+        ]}
+      />
+
+      {tab === "guide" && (
+        <View style={{ gap: space.md }}>
+          {/* Numbered Easy Explanation Points */}
           <View style={{ gap: space.sm }}>
-            {data.highlights.map((h, i) => (
-              <Pressable
-                key={i}
-                onPress={() => onPressHighlight(i)}
-                style={({ pressed }) => [
-                  styles.key,
-                  cursorPointer,
-                  { backgroundColor: active === i ? HL[h.kind].fill + (c.isDark ? "28" : "40") : c.surface2, opacity: pressed ? 0.85 : 1 },
-                ]}
-              >
-                <View style={[styles.keyBar, { backgroundColor: HL[h.kind].fill }]} />
-                <View style={{ flex: 1, gap: 4 }}>
+            <View style={styles.secHead}>
+              <Icon name="bulb-outline" size={15} color={c.brandInk} />
+              <T v="caption" color={c.muted}>
+                {l.simple}
+              </T>
+            </View>
+            {simplePoints.map((p, i) => (
+              <View key={i} style={[styles.pointCard, { backgroundColor: c.surface2, borderColor: c.line }]}>
+                <View style={[styles.numBadge, { backgroundColor: c.brandSoft }]}>
+                  <T v="caption" color={c.brandInk} style={{ fontFamily: font.bold, fontSize: 11 }}>
+                    {String(i + 1).padStart(2, "0")}
+                  </T>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <MarkdownText text={p} />
+                </View>
+              </View>
+            ))}
+          </View>
+
+          {/* Everyday Analogy Card */}
+          {!!data.example && (
+            <View style={[styles.calloutCard, { backgroundColor: c.brandSoft, borderColor: c.brandBorder }]}>
+              <View style={styles.secHead}>
+                <Icon name="sparkles" size={14} color={c.brandInk} />
+                <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold }}>
+                  {l.example}
+                </T>
+              </View>
+              <MarkdownText text={data.example} />
+            </View>
+          )}
+
+          {/* Context & Page Links Card */}
+          {!!data.context && (
+            <View style={[styles.card, { backgroundColor: c.surface2, borderColor: c.line }]}>
+              <View style={styles.secHead}>
+                <Icon name="git-compare-outline" size={14} color={c.muted} />
+                <T v="caption" color={c.muted}>
+                  {l.context}
+                </T>
+              </View>
+              <MarkdownText text={data.context} color={c.ink} />
+              {refs.length > 0 && (
+                <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                  {refs.map((n) => (
+                    <Pressable
+                      key={n}
+                      onPress={() => onJump(n)}
+                      style={({ pressed }) => [
+                        styles.pageChip,
+                        cursorPointer,
+                        { backgroundColor: c.surface, borderColor: c.lineStrong, opacity: pressed ? 0.7 : 1 },
+                      ]}
+                    >
+                      <T v="caption" color={c.ink}>
+                        {lang === "ko" ? `${n}쪽으로 이동` : `Jump to p.${n}`}
+                      </T>
+                      <Icon name="arrow-forward" size={12} color={c.brandInk} />
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
+        </View>
+      )}
+
+      {tab === "quotes" && (
+        <View style={{ gap: space.md }}>
+          {data.highlights.length === 0 ? (
+            <T v="small" color={c.muted} style={{ textAlign: "center", paddingVertical: space.lg }}>
+              {lang === "ko" ? "이 페이지에 표시된 핵심 문장이 없어요." : "No highlighted sentences on this page."}
+            </T>
+          ) : (
+            data.highlights.map((h, i) => {
+              const selected = active === i;
+              return (
+                <Pressable
+                  key={i}
+                  onPress={() => onPressHighlight(i)}
+                  style={({ pressed }) => [
+                    styles.quoteCard,
+                    cursorPointer,
+                    {
+                      backgroundColor: selected ? HL[h.kind].fill + (c.isDark ? "22" : "30") : c.surface2,
+                      borderColor: selected ? HL[h.kind].fill : c.line,
+                      opacity: pressed ? 0.86 : 1,
+                    },
+                    selected && elevation(c, 1),
+                  ]}
+                >
                   <View style={styles.rowBetween}>
-                    <T v="caption" color={c.isDark ? HL[h.kind].darkInk : HL[h.kind].ink}>
-                      {HL[h.kind][lang]}
-                    </T>
+                    <Chip
+                      text={HL[h.kind][lang]}
+                      color={c.isDark ? HL[h.kind].darkInk : HL[h.kind].ink}
+                      bg={HL[h.kind].fill + (c.isDark ? "2A" : "55")}
+                    />
                     {onSaveHighlightCard && (
                       <Pressable
                         onPress={(e) => {
@@ -134,91 +231,67 @@ export function ExplanationBody({
                         hitSlop={8}
                         style={({ pressed }) => [styles.miniChip, cursorPointer, { backgroundColor: c.surface, opacity: pressed ? 0.7 : 1 }]}
                       >
-                        <Icon name="albums-outline" size={11} color={c.ink2} />
-                        <T v="caption" color={c.ink2} style={{ fontSize: 11 }}>
+                        <Icon name="albums-outline" size={12} color={c.brandInk} />
+                        <T v="caption" color={c.brandInk} style={{ fontSize: 11 }}>
                           {l.addCard}
                         </T>
                       </Pressable>
                     )}
                   </View>
-                  <T v="serif" style={{ fontSize: 15, lineHeight: 22, fontFamily: font.serifItalic }} color={c.ink}>
+                  <T v="serif" style={{ fontSize: 15.5, lineHeight: 24, fontFamily: font.serifItalic }} color={c.ink}>
                     “{h.phrase}”
                   </T>
-                  <T v="small" color={c.ink2}>
-                    {h.note}
-                  </T>
-                </View>
-              </Pressable>
-            ))}
-          </View>
-        </Section>
-      )}
-
-      <Section icon="bulb-outline" title={l.simple}>
-        <View style={{ gap: space.md }}>
-          {paragraphs(data.simple).map((p, i) => (
-            <MarkdownText key={i} text={p} />
-          ))}
-        </View>
-      </Section>
-
-      {!!data.context && (
-        <Section icon="git-compare-outline" title={l.context}>
-          <MarkdownText text={data.context} color={c.ink2} />
-          {refs.length > 0 && (
-            <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
-              {refs.map((n) => (
-                <Pressable key={n} onPress={() => onJump(n)} style={({ pressed }) => [styles.pageChip, cursorPointer, { borderColor: c.lineStrong, opacity: pressed ? 0.7 : 1 }]}>
-                  <T v="caption">{lang === "ko" ? `${n}쪽으로` : `Go to p.${n}`}</T>
-                  <Icon name="arrow-forward" size={12} color={c.ink2} />
+                  <View style={[styles.quoteNote, { borderLeftColor: HL[h.kind].fill }]}>
+                    <T v="small" color={c.ink}>
+                      {h.note}
+                    </T>
+                  </View>
                 </Pressable>
-              ))}
-            </View>
+              );
+            })
           )}
-        </Section>
+        </View>
       )}
 
-      {!!data.example && (
-        <Section icon="sparkles-outline" title={l.example}>
-          <View style={[styles.example, { backgroundColor: c.brandSoft }]}>
-            <MarkdownText text={data.example} />
-          </View>
-        </Section>
-      )}
-
-      {data.terms.length > 0 && (
-        <Section icon="book-outline" title={l.terms}>
-          <View style={[styles.terms, { borderColor: c.line }]}>
-            {data.terms.map((t, i) => (
-              <View key={i} style={[styles.term, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line }]}>
+      {tab === "terms" && (
+        <View style={{ gap: space.sm }}>
+          {data.terms.length === 0 ? (
+            <T v="small" color={c.muted} style={{ textAlign: "center", paddingVertical: space.lg }}>
+              {lang === "ko" ? "이 페이지에 정리된 핵심 용어가 없어요." : "No key terms listed for this page."}
+            </T>
+          ) : (
+            data.terms.map((t, i) => (
+              <View key={i} style={[styles.termCard, { backgroundColor: c.surface2, borderColor: c.line }]}>
                 <View style={styles.rowBetween}>
-                  <T v="h2" style={{ fontSize: 15, flex: 1 }}>
-                    {t.term}
-                  </T>
+                  <View style={[styles.termBadge, { backgroundColor: c.surface, borderColor: c.lineStrong }]}>
+                    <T v="h2" style={{ fontSize: 14.5 }}>
+                      {t.term}
+                    </T>
+                  </View>
                   {onSaveTermCard && (
                     <Pressable
                       onPress={() => onSaveTermCard(t)}
                       hitSlop={8}
-                      style={({ pressed }) => [styles.miniChip, cursorPointer, { backgroundColor: c.surface2, opacity: pressed ? 0.7 : 1 }]}
+                      style={({ pressed }) => [styles.miniChip, cursorPointer, { backgroundColor: c.brandSoft, opacity: pressed ? 0.7 : 1 }]}
                     >
-                      <Icon name="albums-outline" size={11} color={c.ink2} />
-                      <T v="caption" color={c.ink2} style={{ fontSize: 11 }}>
+                      <Icon name="albums-outline" size={12} color={c.brandInk} />
+                      <T v="caption" color={c.brandInk} style={{ fontSize: 11 }}>
                         {l.addCard}
                       </T>
                     </Pressable>
                   )}
                 </View>
-                <T v="small" color={c.ink2}>
+                <T v="body" style={{ fontSize: 15, lineHeight: 24 }} color={c.ink}>
                   {t.meaning}
                 </T>
               </View>
-            ))}
-          </View>
-        </Section>
+            ))
+          )}
+        </View>
       )}
 
       <Button title={l.ask} icon="chatbubble-ellipses-outline" kind="secondary" onPress={onAsk} />
-      <T v="caption" color={c.muted} style={{ textAlign: "center" }}>
+      <T v="caption" color={c.muted} style={{ textAlign: "center", lineHeight: 18 }}>
         {l.ai}
       </T>
     </View>
@@ -226,13 +299,17 @@ export function ExplanationBody({
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: space.xl, paddingTop: space.md, paddingBottom: space.xxl },
-  key: { flexDirection: "row", gap: space.md, padding: space.md, borderRadius: radius.md },
-  keyBar: { width: 4, borderRadius: 2 },
+  wrap: { gap: space.lg, paddingTop: space.sm, paddingBottom: space.xxl },
+  secHead: { flexDirection: "row", alignItems: "center", gap: 6 },
+  card: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.sm },
+  calloutCard: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.sm },
+  pointCard: { flexDirection: "row", alignItems: "flex-start", gap: space.md, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: space.lg },
+  numBadge: { width: 26, height: 26, borderRadius: 8, alignItems: "center", justifyContent: "center", marginTop: 2, flexShrink: 0 },
+  quoteCard: { borderRadius: radius.lg, borderWidth: 1, padding: space.lg, gap: space.sm },
+  quoteNote: { borderLeftWidth: 3, paddingLeft: space.md, marginTop: 2 },
+  termCard: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.sm },
+  termBadge: { borderRadius: radius.sm, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10, paddingVertical: 4, alignSelf: "flex-start" },
   rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  miniChip: { flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 7, paddingVertical: 3, borderRadius: radius.pill },
-  example: { borderRadius: radius.md, padding: space.lg },
-  terms: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.md, paddingHorizontal: space.md },
-  term: { paddingVertical: space.md, gap: 4 },
-  pageChip: { flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5 },
+  miniChip: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, paddingVertical: 4, borderRadius: radius.pill },
+  pageChip: { flexDirection: "row", alignItems: "center", gap: 4, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.pill, paddingHorizontal: 11, paddingVertical: 6 },
 });

@@ -13,12 +13,12 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { BilingualPage, type BilingualDisplay } from "../../components/BilingualView";
 import { BottomSheet, type BottomSheetHandle, type SheetSnap } from "../../components/BottomSheet";
 import { ChatContent, ChatSheet } from "../../components/ChatSheet";
 import { ExplanationBody, importanceTone, PANEL_TEXT } from "../../components/ExplanationPanel";
 import { PageCanvas } from "../../components/PageCanvas";
 import { AppearanceModal, OutlinePanel, type OutlineTab } from "../../components/ReaderPanels";
-import { PassagePanel, ReadingPage, type PassageMode, type PassageResult } from "../../components/ReadingView";
 import { Button, Chip, cursorPointer, Icon, IconButton, Segmented, Skeleton, T, ToastBanner } from "../../components/ui";
 import { addNote, getBookmarks, getNotes, removeNote, toggleBookmark, touchLastRead, type UserNote } from "../../lib/annotations";
 import type { DocSummary, PageData } from "../../lib/backend";
@@ -27,18 +27,20 @@ import { getProgress, setProgress } from "../../lib/progress";
 import { useApp } from "../../lib/store";
 import { paragraphsOf } from "../../../supabase/functions/_shared/paragraphs.ts";
 import { findPhrase } from "../../../supabase/functions/_shared/highlights.ts";
-import type { DocMap, Highlight, Lang, PageExplanation, Term } from "../../../supabase/functions/_shared/types.ts";
-import { elevation, radius, space, useColors } from "../../theme";
+import type { DocMap, Highlight, Lang, PageExplanation, PageTranslation, Term } from "../../../supabase/functions/_shared/types.ts";
+import { elevation, font, radius, space, useColors } from "../../theme";
 
 type Entry = { data: PageExplanation | null; loading: boolean; error: boolean };
-type View_ = "original" | "reading";
+type TransEntry = { data: PageTranslation | null; loading: boolean };
+type View_ = "original" | "bilingual";
 type SideTab = "tutor" | "chat";
+
 const GAP = 18;
-const PEEK = 144;
+const PEEK = 134;
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 35 };
 
 export default function Reader() {
-  const { id, page: atPage, quote } = useLocalSearchParams<{ id: string; page?: string; quote?: string }>();
+  const { id, page: atPage, quote, mode: initialMode } = useLocalSearchParams<{ id: string; page?: string; quote?: string; mode?: string }>();
   const c = useColors();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -50,21 +52,23 @@ export default function Reader() {
   const [failed, setFailed] = useState(false);
   const [page, setPage] = useState(1);
   const [lang, setLang] = useState<Lang>(defaultLang);
-  const [view, setView] = useState<View_>("original");
+  const [view, setView] = useState<View_>(initialMode === "bilingual" ? "bilingual" : "original");
+  const [bilingualDisplay, setBilingualDisplay] = useState<BilingualDisplay>("both");
+  const [showTutorInBilingual, setShowTutorInBilingual] = useState(true);
+
   const [cache, setCache] = useState<Record<string, Entry>>({});
+  const [transCache, setTransCache] = useState<Record<string, TransEntry>>({});
   const [active, setActive] = useState<number | null>(null);
   const [chat, setChat] = useState<{ open: boolean; quote?: string }>({ open: false });
   const [sideTab, setSideTab] = useState<SideTab>("tutor");
   const [sel, setSel] = useState<{ page: number; i: number } | null>(null);
-  const [passages, setPassages] = useState<Record<string, PassageResult | undefined>>({});
   const [snap, setSnap] = useState<SheetSnap>("peek");
   const [immersed, setImmersed] = useState(false);
 
-  // Zoom (cross-platform: iOS, Android, iPad, Mac/Web)
   const [zoom, setZoom] = useState(1);
-  // Outline/Search/Notes & Appearance
   const [outlineModal, setOutlineModal] = useState<{ open: boolean; tab: OutlineTab }>({ open: false, tab: "toc" });
   const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [bookmarks, setBookmarks] = useState<number[]>([]);
   const [notes, setNotes] = useState<UserNote[]>([]);
@@ -72,13 +76,14 @@ export default function Reader() {
 
   const sheet = useRef<BottomSheetHandle>(null);
   const origList = useRef<FlatList<PageData>>(null);
-  const readList = useRef<FlatList<PageData>>(null);
+  const biList = useRef<FlatList<PageData>>(null);
   const inflight = useRef(new Set<string>());
+  const transInflight = useRef(new Set<string>());
   const restored = useRef(false);
   const [reveal, setReveal] = useState(false);
 
-  const wide = width >= 860;
-  const ultraWide = width >= 1160;
+  const wide = width >= 880;
+  const ultraWide = width >= 1180;
   const showLeftRail = ultraWide && prefs.showOutline;
 
   const flash = useCallback((msg: string) => {
@@ -86,15 +91,15 @@ export default function Reader() {
     setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2000);
   }, []);
 
-  const headerH = insets.top + 52;
+  const headerH = insets.top + 54;
   const centerAvailW = useMemo(() => {
     if (!wide) return width;
     const leftW = showLeftRail ? 276 : 0;
-    const rightW = Math.min(430, Math.max(330, Math.round(width * 0.34)));
-    return Math.max(340, width - leftW - rightW);
+    const rightW = Math.min(430, Math.max(340, Math.round(width * 0.34)));
+    return Math.max(360, width - leftW - rightW);
   }, [wide, width, showLeftRail]);
 
-  const basePageWidth = wide ? Math.min(centerAvailW - space.xl * 2, 760) : width - space.md * 2;
+  const basePageWidth = wide ? Math.min(centerAvailW - space.xl * 2, 740) : width - space.md * 2;
   const pageWidth = Math.round(basePageWidth * zoom);
 
   const paras = useMemo(() => pages.map((p) => paragraphsOf(p.items)), [pages]);
@@ -117,7 +122,7 @@ export default function Reader() {
             const ps = paragraphsOf(r.pages[target - 1].items);
             const i = ps.findIndex((p) => !!findPhrase(p.text, quote));
             if (i >= 0) {
-              setView("reading");
+              setView("bilingual");
               setSel({ page: target, i });
               setReveal(true);
             }
@@ -130,6 +135,8 @@ export default function Reader() {
   }, [backend, id, atPage, quote]);
 
   const key = (p: number, l: Lang) => `${p}:${l}`;
+
+  // Load page tutor explanation
   const load = useCallback(
     async (p: number, l: Lang, make: boolean) => {
       if (!backend || !id) return;
@@ -149,6 +156,33 @@ export default function Reader() {
     [backend, id],
   );
 
+  // Load full paragraph-by-paragraph translation for Bilingual view
+  const loadTranslation = useCallback(
+    async (p: number, l: Lang) => {
+      if (!backend?.getPageTranslation || !id) return;
+      const pList = paras[p - 1];
+      if (!pList || !pList.length) return;
+      const k = key(p, l);
+      if (transInflight.current.has(k)) return;
+      transInflight.current.add(k);
+      setTransCache((m) => (m[k]?.data ? m : { ...m, [k]: { data: null, loading: true } }));
+      try {
+        const data = await backend.getPageTranslation(
+          id,
+          p,
+          l,
+          pList.map((x) => x.text),
+        );
+        setTransCache((m) => ({ ...m, [k]: { data, loading: false } }));
+      } catch {
+        setTransCache((m) => ({ ...m, [k]: { data: null, loading: false } }));
+      } finally {
+        transInflight.current.delete(k);
+      }
+    },
+    [backend, id, paras],
+  );
+
   useEffect(() => {
     if (!pages.length || !id) return;
     if (!cache[key(page, lang)]?.data) load(page, lang, true);
@@ -159,23 +193,35 @@ export default function Reader() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, lang, pages.length]);
 
-  // Prevent PassagePanel from overlapping BottomSheet on mobile
+  // Auto-load full bilingual translations for all visible/nearby pages in Bilingual mode!
+  useEffect(() => {
+    if (view !== "bilingual" || !pages.length || !id) return;
+    const targets = backend?.kind === "demo" ? pages.map((p) => p.pageNo) : [page, page + 1, page - 1].filter((n) => n >= 1 && n <= pages.length);
+    for (const n of targets) {
+      if (!transCache[key(n, lang)]?.data) loadTranslation(n, lang);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, page, lang, pages.length]);
+
+  // On mobile: in Bilingual mode, tuck bottom sheet away so full screen is dedicated to crisp translation reading!
   useEffect(() => {
     if (wide) return;
-    if (sel) sheet.current?.snap("closed");
-    else if (!immersed) sheet.current?.snap("peek");
-  }, [sel, wide, immersed]);
+    if (view === "bilingual") {
+      sheet.current?.snap("closed");
+    } else if (!immersed) {
+      sheet.current?.snap("peek");
+    }
+  }, [view, wide, immersed]);
 
   const scrollToPageIndex = useCallback(
     (p: number, animated: boolean) => {
       const idx = Math.max(0, Math.min(pages.length - 1, p - 1));
-      const target = view === "original" ? origList.current : readList.current;
+      const target = view === "original" ? origList.current : biList.current;
       target?.scrollToIndex({ index: idx, animated, viewOffset: headerH + space.md });
     },
     [pages.length, view, headerH],
   );
 
-  // Restore last-read page on initial mount
   useEffect(() => {
     if (restored.current || !pages.length || page <= 1) return;
     restored.current = true;
@@ -190,9 +236,9 @@ export default function Reader() {
       setPage(p);
       scrollToPageIndex(p, true);
       setOutlineModal((m) => (m.open ? { ...m, open: false } : m));
-      if (!wide && !sel) sheet.current?.snap("peek");
+      if (!wide && view === "original") sheet.current?.snap("peek");
     },
-    [pages.length, scrollToPageIndex, wide, sel],
+    [pages.length, scrollToPageIndex, wide, view],
   );
 
   const handleToggleBookmark = useCallback(
@@ -207,7 +253,7 @@ export default function Reader() {
     [id, page, flash],
   );
 
-  // Mac / iPad external keyboard shortcuts (Web)
+  // Mac / iPad external keyboard shortcuts
   useEffect(() => {
     if (Platform.OS !== "web" || !pages.length) return;
     const onKey = (e: KeyboardEvent) => {
@@ -229,7 +275,7 @@ export default function Reader() {
       } else if (e.key === "1") {
         setView("original");
       } else if (e.key === "2") {
-        setView("reading");
+        setView("bilingual");
       } else if (e.key.toLowerCase() === "m") {
         if (ultraWide) updatePrefs({ showOutline: !prefs.showOutline });
         else setOutlineModal((m) => ({ open: !m.open, tab: "toc" }));
@@ -243,8 +289,8 @@ export default function Reader() {
         else updatePrefs({ fontSize: Math.max(14, prefs.fontSize - 1) });
       } else if (e.key === "Escape") {
         setActive(null);
-        setSel(null);
         setAppearanceOpen(false);
+        setToolsOpen(false);
         setOutlineModal((m) => ({ ...m, open: false }));
       }
     };
@@ -256,23 +302,6 @@ export default function Reader() {
     const first = viewableItems.find((v) => v.isViewable);
     if (first?.item) setPage(first.item.pageNo);
   }).current;
-
-  // Language-scoped passage cache key fixes stale language bug!
-  const passageKey = (p: number, i: number, m: PassageMode, l: Lang) => `${p}:${i}:${m}:${l}`;
-
-  async function runPassage(p: number, i: number, mode: PassageMode) {
-    if (!backend?.passage || !id) return;
-    tap();
-    const k = passageKey(p, i, mode, lang);
-    if (passages[k]?.text) return;
-    setPassages((m) => ({ ...m, [k]: { mode, loading: true } }));
-    try {
-      const text = await backend.passage(id, p, lang, paras[p - 1][i].text, mode);
-      setPassages((m) => ({ ...m, [k]: { mode, text } }));
-    } catch {
-      setPassages((m) => ({ ...m, [k]: { mode, error: true } }));
-    }
-  }
 
   async function saveCard(front: string, back: string, pNo: number, qText: string) {
     if (!backend || !id) return;
@@ -307,7 +336,7 @@ export default function Reader() {
     if (wide) return;
     const next = !immersed;
     setImmersed(next);
-    sheet.current?.snap(next ? "closed" : "peek");
+    sheet.current?.snap(next ? "closed" : view === "original" ? "peek" : "closed");
   }
 
   if (failed)
@@ -341,12 +370,15 @@ export default function Reader() {
   );
   const isBookmarked = bookmarks.includes(page);
 
+  // Clean, scannable Sheet Header (TL;DR Hero)
   const sheetHeader = (
     <View style={styles.sheetHead}>
       <View style={styles.sheetRow}>
-        <T v="caption" color={c.muted}>
-          {lang === "ko" ? `${page}쪽 · ${l.tutor}` : `Page ${page} · ${l.tutor}`}
-        </T>
+        <View style={[styles.pageTag, { backgroundColor: c.brandSoft }]}>
+          <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold }}>
+            {lang === "ko" ? `${page}쪽 핵심` : `Page ${page}`}
+          </T>
+        </View>
         {toneChip}
         <View style={{ flex: 1 }} />
         <Segmented<Lang>
@@ -362,7 +394,12 @@ export default function Reader() {
         />
       </View>
       {entry.data ? (
-        <T v="h2" style={{ fontSize: 16.5, lineHeight: 24 }} numberOfLines={!wide && snap === "peek" ? 2 : undefined} selectable>
+        <T
+          v="h2"
+          style={{ fontSize: 16, lineHeight: 24, fontFamily: font.semibold }}
+          numberOfLines={!wide && snap === "peek" ? 2 : undefined}
+          selectable
+        >
           {entry.data.gist}
         </T>
       ) : entry.error ? (
@@ -390,7 +427,7 @@ export default function Reader() {
       onPressHighlight={(i) => {
         tap();
         setActive(active === i ? null : i);
-        if (view === "reading") setView("original");
+        if (view === "bilingual") setView("original");
         if (!wide) sheet.current?.snap("peek");
       }}
       onAsk={() => openAsk()}
@@ -411,23 +448,24 @@ export default function Reader() {
       style={({ pressed }) => [
         styles.reviewCard,
         cursorPointer,
-        { backgroundColor: c.surface, borderColor: c.line, transform: [{ scale: pressed ? 0.988 : 1 }] },
+        { backgroundColor: c.surface, borderColor: c.brandBorder, transform: [{ scale: pressed ? 0.99 : 1 }] },
+        elevation(c, 1),
       ]}
     >
       <View style={[styles.reviewIcon, { backgroundColor: c.brandSoft }]}>
         <Icon name="create-outline" size={20} color={c.brandInk} />
       </View>
       <View style={{ flex: 1, gap: 2 }}>
-        <T v="h2">{lang === "ko" ? "다 읽었으면 백지복습" : "Done? Try recall review"}</T>
+        <T v="h2">{lang === "ko" ? "다 읽었다면 4단계 백지복습" : "Done? Try 4-level recall review"}</T>
         <T v="small" color={c.muted}>
-          {lang === "ko" ? "보지 않고 떠올려 보면 훨씬 오래 남아요" : "Recalling without looking makes it stick"}
+          {lang === "ko" ? "보지 않고 떠올려 보고, 빠뜨린 내용은 자동 플래시카드로 남겨요" : "Test your memory and turn gaps into flashcards"}
         </T>
       </View>
-      <Icon name="chevron-forward" size={18} color={c.muted} />
+      <Icon name="chevron-forward" size={18} color={c.brandInk} />
     </Pressable>
   );
 
-  // Virtualized Original PDF View (no nested ScrollView at 100% zoom so iOS Safari vertical scroll is native 60fps!)
+  // 1) Original PDF View (virtualized, 60fps iOS Safari scrolling)
   const original = (
     <FlatList
       key="original-list"
@@ -449,7 +487,7 @@ export default function Reader() {
         }, 120);
       }}
       contentContainerStyle={{
-        paddingTop: (immersed && !wide ? insets.top + space.md : headerH + space.md),
+        paddingTop: immersed && !wide ? insets.top + space.md : headerH + space.md,
         paddingBottom: wide ? 86 : PEEK + insets.bottom + 90,
         alignItems: "center",
         gap: GAP,
@@ -476,12 +514,7 @@ export default function Reader() {
         );
         if (zoom <= 1) return canvas;
         return (
-          <ScrollView
-            horizontal
-            nestedScrollEnabled
-            showsHorizontalScrollIndicator
-            contentContainerStyle={{ paddingHorizontal: space.md, alignItems: "center" }}
-          >
+          <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator contentContainerStyle={{ paddingHorizontal: space.md, alignItems: "center" }}>
             {canvas}
           </ScrollView>
         );
@@ -489,11 +522,48 @@ export default function Reader() {
     />
   );
 
-  // Reading View (reflowed paragraphs with typography prefs)
-  const reading = (
+  // 2) Full-Paper Bilingual Translation & Tutor Commentary View (NEW CROWN JEWEL!)
+  const bilingualHeaderBar = (
+    <View style={[styles.biToolbar, { backgroundColor: c.surface, borderColor: c.line }]}>
+      <Segmented<BilingualDisplay>
+        value={bilingualDisplay}
+        onChange={(v) => {
+          select();
+          setBilingualDisplay(v);
+        }}
+        options={[
+          { key: "both", label: lang === "ko" ? "영·한 대조" : "Bilingual" },
+          { key: "ko", label: lang === "ko" ? "한국어만" : "Korean" },
+          { key: "en", label: lang === "ko" ? "원문만" : "English" },
+        ]}
+      />
+      <Pressable
+        onPress={() => {
+          select();
+          setShowTutorInBilingual((v) => !v);
+        }}
+        style={({ pressed }) => [
+          styles.explainToggle,
+          cursorPointer,
+          {
+            backgroundColor: showTutorInBilingual ? c.brandSoft : c.surface2,
+            borderColor: showTutorInBilingual ? c.brandBorder : c.line,
+            opacity: pressed ? 0.75 : 1,
+          },
+        ]}
+      >
+        <Icon name={showTutorInBilingual ? "bulb" : "bulb-outline"} size={14} color={showTutorInBilingual ? c.brandInk : c.muted} />
+        <T v="caption" color={showTutorInBilingual ? c.brandInk : c.muted}>
+          {lang === "ko" ? "과외 해설" : "Notes"}
+        </T>
+      </Pressable>
+    </View>
+  );
+
+  const bilingual = (
     <FlatList
-      key="reading-list"
-      ref={readList}
+      key="bilingual-list"
+      ref={biList}
       style={{ flex: 1 }}
       data={pages}
       keyExtractor={(p) => String(p.pageNo)}
@@ -504,59 +574,49 @@ export default function Reader() {
       keyboardDismissMode="on-drag"
       onScrollToIndexFailed={(info) => {
         setTimeout(() => {
-          readList.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true });
+          biList.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true });
         }, 120);
       }}
       contentContainerStyle={{
-        paddingTop: (immersed && !wide ? insets.top + space.md : headerH),
-        paddingBottom: wide ? 86 : PEEK + insets.bottom + 90,
-        maxWidth: 700,
+        paddingTop: (immersed && !wide ? insets.top : headerH) + space.md,
+        paddingBottom: wide ? 90 : insets.bottom + 110,
+        maxWidth: wide ? 900 : 680,
         alignSelf: "center",
         width: "100%",
       }}
-      ListFooterComponent={<View style={{ paddingHorizontal: space.xl }}>{reviewCard}</View>}
+      ListHeaderComponent={<View style={{ paddingHorizontal: space.lg, marginBottom: space.xs }}>{bilingualHeaderBar}</View>}
+      ListFooterComponent={<View style={{ paddingHorizontal: space.lg }}>{reviewCard}</View>}
       renderItem={({ item }) => {
-        const pageResults: Record<string, PassageResult | undefined> = {};
-        for (const [k, v] of Object.entries(passages)) {
-          const prefix = `${item.pageNo}:`;
-          const suffix = `:${lang}`;
-          if (k.startsWith(prefix) && k.endsWith(suffix)) {
-            pageResults[k.slice(prefix.length, -suffix.length)] = v;
-          }
-        }
+        const te = transCache[key(item.pageNo, lang)];
         return (
-          <ReadingPage
+          <BilingualPage
             pageNo={item.pageNo}
             paras={paras[item.pageNo - 1]}
+            translation={te?.data ?? null}
+            loading={te?.loading ?? false}
             highlights={hlFor(item.pageNo)}
             lang={lang}
             prefs={prefs}
-            searchQuery={searchQuery}
+            display={bilingualDisplay}
+            showExplain={showTutorInBilingual}
+            sideBySide={centerAvailW >= 680}
             bookmarked={bookmarks.includes(item.pageNo)}
-            selected={sel?.page === item.pageNo ? sel.i : null}
-            results={pageResults}
-            onSelect={(i) => {
-              select();
-              setSel(i === null ? null : { page: item.pageNo, i });
-            }}
-            onAction={(i, m) => runPassage(item.pageNo, i, m)}
+            searchQuery={searchQuery}
+            highlightIndex={sel?.page === item.pageNo ? sel.i : null}
             onAsk={(i) => openAsk(paras[item.pageNo - 1][i].text)}
-            onSaveCard={(i, txt) => {
-              const ex = passages[passageKey(item.pageNo, i, "explain", lang)]?.text ?? passages[passageKey(item.pageNo, i, "translate", lang)]?.text;
-              saveCard(txt.slice(0, 180) + (txt.length > 180 ? "…" : ""), ex || `${item.pageNo}쪽 핵심 문단`, item.pageNo, txt.slice(0, 200));
+            onSaveCard={(_i, orig, trText) => {
+              saveCard(orig.slice(0, 180) + (orig.length > 180 ? "…" : ""), trText || `${item.pageNo}쪽 핵심 문단`, item.pageNo, orig.slice(0, 200));
             }}
-            onAddNote={(_i, txt) => {
+            onAddNote={(_i, orig) => {
               if (!id) return;
-              const next = addNote(id, { page: item.pageNo, quote: txt.slice(0, 240), note: lang === "ko" ? "중요 문단 저장" : "Saved paragraph", color: "amber" });
-              setNotes(next);
+              setNotes(addNote(id, { page: item.pageNo, quote: orig.slice(0, 240), note: lang === "ko" ? "중요 문단 저장" : "Saved paragraph", color: "amber" }));
               flash(lang === "ko" ? "노트에 저장했어요" : "Saved to notes");
             }}
-            floating={!wide}
             onReveal={
               reveal && sel?.page === item.pageNo
                 ? (y) => {
                     setReveal(false);
-                    setTimeout(() => readList.current?.scrollToIndex({ index: item.pageNo - 1, viewOffset: headerH + space.xl - y, animated: true }), 80);
+                    setTimeout(() => biList.current?.scrollToIndex({ index: item.pageNo - 1, viewOffset: headerH + space.xl - y, animated: true }), 80);
                   }
                 : undefined
             }
@@ -566,7 +626,7 @@ export default function Reader() {
     />
   );
 
-  // Floating Zoom & Quick Page Navigation Bar (hidden on mobile whenever tutor sheet is expanded!)
+  // Floating Page / Zoom / Summary Bar
   const navPill = (wide || snap === "peek" || snap === "closed") && (
     <View
       style={[
@@ -607,20 +667,20 @@ export default function Reader() {
         </>
       )}
 
-      {!wide && !sel && (
+      {!wide && (
         <>
           <View style={[styles.vSep, { backgroundColor: c.line }]} />
           {snap === "closed" ? (
             <Pressable
               onPress={() => {
                 setImmersed(false);
-                sheet.current?.snap("peek");
+                sheet.current?.snap("half");
               }}
               style={[styles.openTutorBtn, cursorPointer, { backgroundColor: c.brandSoft }]}
             >
               <Icon name="sparkles" size={13} color={c.brandInk} />
               <T v="caption" color={c.brandInk}>
-                해설
+                {lang === "ko" ? "요약 해설" : "Summary"}
               </T>
             </Pressable>
           ) : (
@@ -631,60 +691,151 @@ export default function Reader() {
     </View>
   );
 
-  // Header
+  // Ultra-clean Header (Apple Books / Readwise level minimalism on Mobile, Full Workspace Toolbar on iPad/Mac)
   const header = (!immersed || wide) && (
     <View style={[styles.header, { paddingTop: insets.top, height: headerH, borderBottomColor: c.line }]}>
       {Platform.OS === "ios" ? <BlurView intensity={60} tint={c.isDark ? "dark" : "light"} style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: c.glass }]} />}
       <IconButton name="chevron-back" label="서재" onPress={() => router.back()} />
-      <IconButton
-        name="list-outline"
-        label="목차 및 검색"
-        active={showLeftRail || outlineModal.open}
-        onPress={() => {
-          tap();
-          if (ultraWide) updatePrefs({ showOutline: !prefs.showOutline });
-          else setOutlineModal({ open: true, tab: "toc" });
-        }}
-      />
-      <View style={{ flex: 1, alignItems: wide ? "flex-start" : "center", paddingHorizontal: 4 }}>
-        <T v="h2" numberOfLines={1} style={{ fontSize: 15 }}>
-          {doc.title}
-        </T>
-        <T v="caption" color={c.muted}>
-          {page} / {pages.length}
-          {searchQuery.trim().length >= 2 ? ` · "${searchQuery.trim()}"` : ""}
-        </T>
-      </View>
 
-      {wide && (
-        <IconButton
-          name="search-outline"
-          label="문서 내 검색"
-          active={searchQuery.length >= 2}
-          onPress={() => {
-            tap();
-            if (ultraWide) updatePrefs({ showOutline: true });
-            else setOutlineModal({ open: true, tab: "search" });
-          }}
-        />
+      {wide ? (
+        <>
+          <IconButton
+            name="list-outline"
+            label="목차 및 검색"
+            active={showLeftRail || outlineModal.open}
+            onPress={() => {
+              tap();
+              if (ultraWide) updatePrefs({ showOutline: !prefs.showOutline });
+              else setOutlineModal({ open: true, tab: "toc" });
+            }}
+          />
+          <View style={{ flex: 1, paddingHorizontal: 6 }}>
+            <T v="h2" numberOfLines={1} style={{ fontSize: 15 }}>
+              {doc.title}
+            </T>
+            <T v="caption" color={c.muted}>
+              {page} / {pages.length}쪽
+              {searchQuery.trim().length >= 2 ? ` · "${searchQuery.trim()}"` : ""}
+            </T>
+          </View>
+          <Segmented<View_>
+            value={view}
+            onChange={(v) => {
+              select();
+              setView(v);
+              setActive(null);
+            }}
+            options={[
+              { key: "original", label: lang === "ko" ? "원문 PDF" : "Original", icon: "document-outline" },
+              { key: "bilingual", label: lang === "ko" ? "전체 번역·해설" : "Bilingual", icon: "language-outline" },
+            ]}
+          />
+          <IconButton
+            name="search-outline"
+            label="문서 내 검색"
+            active={searchQuery.length >= 2}
+            onPress={() => {
+              tap();
+              if (ultraWide) updatePrefs({ showOutline: true });
+              else setOutlineModal({ open: true, tab: "search" });
+            }}
+          />
+          <IconButton name={isBookmarked ? "bookmark" : "bookmark-outline"} label="북마크" active={isBookmarked} onPress={() => handleToggleBookmark(page)} />
+          <IconButton name="text-outline" label="화면 설정" onPress={() => setAppearanceOpen(true)} />
+        </>
+      ) : (
+        <>
+          {/* Mobile: Crisp centered mode switcher + single utility menu button (no 7-icon clutter!) */}
+          <View style={{ flex: 1, alignItems: "center" }}>
+            <Segmented<View_>
+              value={view}
+              onChange={(v) => {
+                select();
+                setView(v);
+                setActive(null);
+              }}
+              options={[
+                { key: "original", label: lang === "ko" ? "원문" : "PDF", icon: "document-outline" },
+                { key: "bilingual", label: lang === "ko" ? "번역·해설" : "Bilingual", icon: "language-outline" },
+              ]}
+            />
+          </View>
+          <IconButton name="ellipsis-horizontal" label="도구 메뉴" onPress={() => setToolsOpen(true)} />
+        </>
       )}
-      <IconButton name={isBookmarked ? "bookmark" : "bookmark-outline"} label="북마크" active={isBookmarked} onPress={() => handleToggleBookmark(page)} />
-      <IconButton name="text-outline" label="화면 설정" onPress={() => setAppearanceOpen(true)} />
-      <Segmented<View_>
-        value={view}
-        compact={!wide}
-        onChange={(v) => {
-          select();
-          setView(v);
-          setActive(null);
-          setSel(null);
-        }}
-        options={[
-          { key: "original", label: lang === "ko" ? "원문" : "Original", icon: "document-outline" },
-          { key: "reading", label: lang === "ko" ? "읽기" : "Reading", icon: "reader-outline" },
-        ]}
-      />
     </View>
+  );
+
+  // Mobile Tools Action Sheet Modal (keeps header ultra-clean!)
+  const mobileToolsModal = !wide && (
+    <Modal visible={toolsOpen} transparent animationType="fade" onRequestClose={() => setToolsOpen(false)}>
+      <Pressable style={[styles.modalBg, { backgroundColor: c.scrim }]} onPress={() => setToolsOpen(false)}>
+        <Pressable style={[styles.toolsCard, { backgroundColor: c.surface, borderColor: c.lineStrong }, elevation(c, 3)]} onPress={() => {}}>
+          <View style={styles.toolsHead}>
+            <View style={{ flex: 1 }}>
+              <T v="h2" numberOfLines={1}>
+                {doc.title}
+              </T>
+              <T v="caption" color={c.muted}>
+                {page} / {pages.length}쪽
+              </T>
+            </View>
+            <IconButton name="close" label="닫기" onPress={() => setToolsOpen(false)} size={18} />
+          </View>
+          <View style={styles.toolsGrid}>
+            <ToolTile
+              icon="list-outline"
+              label="목차·지도"
+              onPress={() => {
+                setToolsOpen(false);
+                setOutlineModal({ open: true, tab: "toc" });
+              }}
+            />
+            <ToolTile
+              icon="search-outline"
+              label="문서 검색"
+              onPress={() => {
+                setToolsOpen(false);
+                setOutlineModal({ open: true, tab: "search" });
+              }}
+            />
+            <ToolTile
+              icon={isBookmarked ? "bookmark" : "bookmark-outline"}
+              label={isBookmarked ? "북마크 해제" : "북마크"}
+              active={isBookmarked}
+              onPress={() => {
+                setToolsOpen(false);
+                handleToggleBookmark(page);
+              }}
+            />
+            <ToolTile
+              icon="text-outline"
+              label="화면·글꼴 Aa"
+              onPress={() => {
+                setToolsOpen(false);
+                setAppearanceOpen(true);
+              }}
+            />
+            <ToolTile
+              icon="chatbubbles-outline"
+              label="AI 질문"
+              onPress={() => {
+                setToolsOpen(false);
+                openAsk();
+              }}
+            />
+            <ToolTile
+              icon="create-outline"
+              label="백지복습"
+              onPress={() => {
+                setToolsOpen(false);
+                router.push({ pathname: "/review/[id]", params: { id: doc.id } });
+              }}
+            />
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
   );
 
   const outlinePanelNode = (
@@ -721,9 +872,9 @@ export default function Reader() {
     </Modal>
   );
 
-  // ---------- iPad / Mac Split-Pane Workspace ----------
+  // ---------- iPad / Mac 3-Pane Workspace ----------
   if (wide) {
-    const rightW = Math.min(430, Math.max(330, Math.round(width * 0.34)));
+    const rightW = Math.min(430, Math.max(340, Math.round(width * 0.34)));
     return (
       <View style={{ flex: 1, minHeight: 0, backgroundColor: c.bg, flexDirection: "row" }}>
         {showLeftRail && (
@@ -733,7 +884,7 @@ export default function Reader() {
         )}
 
         <View style={{ flex: 1, minHeight: 0 }}>
-          {view === "original" ? original : reading}
+          {view === "original" ? original : bilingual}
           {header}
           {navPill}
         </View>
@@ -747,7 +898,7 @@ export default function Reader() {
                 setSideTab(t);
               }}
               options={[
-                { key: "tutor", label: lang === "ko" ? "튜터 해설" : "Tutor", icon: "sparkles-outline" },
+                { key: "tutor", label: lang === "ko" ? "페이지 해설" : "Tutor", icon: "sparkles-outline" },
                 { key: "chat", label: lang === "ko" ? "AI 질문" : "Ask AI", icon: "chatbubbles-outline" },
               ]}
             />
@@ -768,7 +919,9 @@ export default function Reader() {
           {sideTab === "tutor" ? (
             <>
               <View style={{ paddingTop: space.md }}>{sheetHeader}</View>
-              <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingHorizontal: space.xl, paddingBottom: space.xxl }}>{body}</ScrollView>
+              <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xxl }}>
+                {body}
+              </ScrollView>
             </>
           ) : (
             backend && (
@@ -795,39 +948,18 @@ export default function Reader() {
     );
   }
 
-  // ---------- Phone Layout ----------
-  const selResults = sel
-    ? (["explain", "translate"] as PassageMode[]).map((m) => passages[passageKey(sel.page, sel.i, m, lang)]).filter((r): r is PassageResult => !!r)
-    : [];
-
+  // ---------- Mobile Layout ----------
   return (
     <View style={{ flex: 1, minHeight: 0, backgroundColor: c.bg }}>
-      {view === "original" ? original : reading}
+      {view === "original" ? original : bilingual}
       {header}
-      {!sel && navPill}
-      {view === "reading" && sel && (
-        <View style={[styles.floating, { bottom: Math.max(insets.bottom, space.md) }]}>
-          <PassagePanel
-            lang={lang}
-            maxHeight={height * 0.48}
-            results={selResults}
-            onAction={(m) => runPassage(sel.page, sel.i, m)}
-            onAsk={() => openAsk(paras[sel.page - 1][sel.i].text)}
-            onSaveCard={() => {
-              const txt = paras[sel.page - 1][sel.i].text;
-              const ex = selResults.find((r) => r.text)?.text;
-              saveCard(txt.slice(0, 180) + (txt.length > 180 ? "…" : ""), ex || `${sel.page}쪽 핵심 문단`, sel.page, txt.slice(0, 200));
-            }}
-            onClose={() => setSel(null)}
-          />
-        </View>
-      )}
+      {navPill}
       <BottomSheet ref={sheet} peek={PEEK} header={sheetHeader} onSnap={setSnap}>
         <ScrollView
           style={{ flex: 1 }}
           nestedScrollEnabled
           contentContainerStyle={{
-            paddingHorizontal: space.xl,
+            paddingHorizontal: space.lg,
             paddingBottom: (snap === "half" ? Math.round(height * 0.42) : 0) + insets.bottom + space.xxl + 32,
           }}
         >
@@ -852,10 +984,30 @@ export default function Reader() {
           onSaveCard={(q, a, pNo) => saveCard(q.slice(0, 200), a.slice(0, 450), pNo, q.slice(0, 200))}
         />
       )}
+      {mobileToolsModal}
       {outlineDrawerModal}
       {appearanceModalNode}
       <ToastBanner message={toast} />
     </View>
+  );
+}
+
+function ToolTile({ icon, label, active, onPress }: { icon: React.ComponentProps<typeof Icon>["name"]; label: string; active?: boolean; onPress: () => void }) {
+  const c = useColors();
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.toolTile,
+        cursorPointer,
+        { backgroundColor: active ? c.brandSoft : c.surface2, opacity: pressed ? 0.75 : 1 },
+      ]}
+    >
+      <Icon name={icon} size={20} color={active ? c.brandInk : c.ink} />
+      <T v="caption" color={active ? c.brandInk : c.ink}>
+        {label}
+      </T>
+    </Pressable>
   );
 }
 
@@ -866,13 +1018,20 @@ const styles = StyleSheet.create({
   side: { borderLeftWidth: StyleSheet.hairlineWidth },
   sideTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, gap: space.sm },
   recallShortcut: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, height: 34, borderRadius: radius.pill },
-  reviewCard: { flexDirection: "row", alignItems: "center", gap: space.md, padding: space.lg, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, marginTop: space.lg, marginBottom: space.lg },
+  biToolbar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm, padding: 8, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth },
+  explainToggle: { flexDirection: "row", alignItems: "center", gap: 5, height: 34, paddingHorizontal: 12, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },
+  reviewCard: { flexDirection: "row", alignItems: "center", gap: space.md, padding: space.lg, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, marginTop: space.md, marginBottom: space.lg },
   reviewIcon: { width: 44, height: 44, borderRadius: 14, alignItems: "center", justifyContent: "center" },
-  floating: { position: "absolute", left: space.md, right: space.md, zIndex: 12 },
-  sheetHead: { paddingHorizontal: space.xl, paddingBottom: space.md, gap: space.sm },
-  sheetRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  sheetHead: { paddingHorizontal: space.lg, paddingBottom: space.md, gap: space.sm },
+  sheetRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  pageTag: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill },
   navPill: { position: "absolute", alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 2, paddingHorizontal: 6, paddingVertical: 4, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, zIndex: 8 },
   pageJumpBtn: { paddingHorizontal: 8, paddingVertical: 6 },
   vSep: { width: 1, height: 18, marginHorizontal: 4 },
   openTutorBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, height: 30, borderRadius: radius.pill, marginRight: 2 },
+  modalBg: { flex: 1, alignItems: "center", justifyContent: "center", padding: space.xl },
+  toolsCard: { width: "100%", maxWidth: 360, borderRadius: radius.xl, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
+  toolsHead: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  toolsGrid: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  toolTile: { width: "31%", flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 14, borderRadius: radius.md },
 });

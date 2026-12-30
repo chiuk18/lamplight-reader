@@ -1,0 +1,319 @@
+import { memo, useMemo } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { findPhrase } from "../../supabase/functions/_shared/highlights.ts";
+import type { Paragraph } from "../../supabase/functions/_shared/paragraphs.ts";
+import type { Highlight, Lang, PageTranslation } from "../../supabase/functions/_shared/types.ts";
+import type { ReaderPrefs } from "../lib/readerPrefs";
+import { elevation, font, HL, radius, space, useColors } from "../theme";
+import { cursorPointer, Icon, Skeleton, T } from "./ui";
+
+export type BilingualDisplay = "both" | "ko" | "en";
+
+/** Highlights AI key phrases and search matches inline in the English original text. */
+function MarkedEnglish({
+  text,
+  highlights,
+  heading,
+  fontSize,
+  searchQuery,
+}: {
+  text: string;
+  highlights: Highlight[];
+  heading: boolean;
+  fontSize: number;
+  searchQuery?: string;
+}) {
+  const c = useColors();
+  const parts = useMemo(() => {
+    const ranges: Array<{ h?: Highlight; search?: boolean; r: [number, number] }> = highlights
+      .map((h) => ({ h, r: findPhrase(text, h.phrase) }))
+      .filter((x): x is { h: Highlight; r: [number, number] } => !!x.r);
+
+    const q = (searchQuery ?? "").trim();
+    if (q.length >= 2) {
+      const hit = findPhrase(text, q);
+      if (hit) ranges.push({ search: true, r: hit });
+    }
+    ranges.sort((a, b) => a.r[0] - b.r[0]);
+
+    const out: Array<{ s: string; h?: Highlight; search?: boolean }> = [];
+    let at = 0;
+    for (const item of ranges) {
+      if (item.r[0] < at) continue;
+      if (item.r[0] > at) out.push({ s: text.slice(at, item.r[0]) });
+      out.push({ s: text.slice(item.r[0], item.r[1]), h: item.h, search: item.search });
+      at = item.r[1];
+    }
+    if (at < text.length) out.push({ s: text.slice(at) });
+    return out;
+  }, [text, highlights, searchQuery]);
+
+  const style = heading
+    ? { fontFamily: font.semibold, fontSize: Math.max(16, fontSize), lineHeight: Math.round(fontSize * 1.45), color: c.ink }
+    : { fontFamily: font.serif, fontSize: Math.max(14.5, fontSize - 1), lineHeight: Math.round((fontSize - 1) * 1.62), color: c.ink2 };
+
+  return (
+    <Text style={style} selectable>
+      {parts.map((p, i) =>
+        p.search ? (
+          <Text key={i} style={{ backgroundColor: c.brand + "66", color: c.ink }}>
+            {p.s}
+          </Text>
+        ) : p.h ? (
+          <Text key={i} style={{ backgroundColor: HL[p.h.kind].fill + (c.isDark ? "3A" : "7A"), color: c.ink }}>
+            {p.s}
+          </Text>
+        ) : (
+          <Text key={i}>{p.s}</Text>
+        ),
+      )}
+    </Text>
+  );
+}
+
+/**
+ * Full-paper paragraph-by-paragraph bilingual translation + tutor commentary view.
+ * - Wide (iPad/Mac): clean 2-column side-by-side English ↔ Korean + full-width tutor insight box.
+ * - Compact (Phone): crisp stacked editorial cards with generous Korean typography.
+ */
+export const BilingualPage = memo(function BilingualPage({
+  pageNo,
+  paras,
+  translation,
+  loading,
+  highlights,
+  lang,
+  prefs,
+  display,
+  showExplain,
+  sideBySide,
+  bookmarked,
+  searchQuery,
+  onAsk,
+  onSaveCard,
+  onAddNote,
+  onReveal,
+  highlightIndex,
+}: {
+  pageNo: number;
+  paras: Paragraph[];
+  translation: PageTranslation | null;
+  loading: boolean;
+  highlights: Highlight[];
+  lang: Lang;
+  prefs: ReaderPrefs;
+  display: BilingualDisplay;
+  showExplain: boolean;
+  sideBySide: boolean;
+  bookmarked?: boolean;
+  searchQuery?: string;
+  onAsk: (i: number) => void;
+  onSaveCard: (i: number, original: string, translated: string) => void;
+  onAddNote: (i: number, original: string) => void;
+  onReveal?: (y: number) => void;
+  highlightIndex?: number | null;
+}) {
+  const c = useColors();
+  const koSize = prefs.fontSize;
+  const koLine = Math.round(prefs.fontSize * Math.max(1.68, prefs.lineScale));
+  const koFamily = prefs.fontFamily === "serif" ? font.regular : font.regular;
+
+  return (
+    <View style={styles.page}>
+      {/* Editorial Page Marker */}
+      <View style={styles.pageDivider}>
+        <View style={[styles.rule, { backgroundColor: c.line }]} />
+        <View style={[styles.pagePill, { backgroundColor: c.surface2, borderColor: c.line }]}>
+          {bookmarked && <Icon name="bookmark" size={11} color={c.brand} />}
+          <T v="caption" color={c.muted}>
+            {lang === "ko" ? `PAGE ${pageNo}` : `PAGE ${pageNo}`}
+          </T>
+        </View>
+        <View style={[styles.rule, { backgroundColor: c.line }]} />
+      </View>
+
+      {paras.length === 0 && (
+        <View style={[styles.emptyCard, { backgroundColor: c.surface, borderColor: c.line }]}>
+          <T v="small" color={c.muted}>
+            {lang === "ko" ? "이 페이지는 그림·도표 위주입니다. 상단 '원문 PDF'에서 확인해 주세요." : "Mostly figures or images on this page. Switch to Original PDF."}
+          </T>
+        </View>
+      )}
+
+      {paras.map((p, i) => {
+        const tr = translation?.items.find((x) => x.index === i);
+        const focused = highlightIndex === i;
+
+        // Clean Section Heading Block
+        if (p.heading) {
+          return (
+            <View
+              key={i}
+              style={styles.headingWrap}
+              onLayout={focused && onReveal ? (e) => onReveal(e.nativeEvent.layout.y) : undefined}
+            >
+              {display !== "ko" && (
+                <T v="caption" color={c.muted} style={{ letterSpacing: 0.4 }}>
+                  {p.text}
+                </T>
+              )}
+              <T v="title" style={{ fontSize: Math.max(20, koSize + 3), lineHeight: Math.round((koSize + 3) * 1.38) }}>
+                {display === "en" ? p.text : tr?.translation || p.text}
+              </T>
+              {showExplain && !!tr?.explanation && (
+                <T v="small" color={c.ink2}>
+                  {tr.explanation}
+                </T>
+              )}
+            </View>
+          );
+        }
+
+        // Body Paragraph Card
+        return (
+          <View
+            key={i}
+            onLayout={focused && onReveal ? (e) => onReveal(e.nativeEvent.layout.y) : undefined}
+            style={[
+              styles.card,
+              {
+                backgroundColor: c.surface,
+                borderColor: focused ? c.brand : c.line,
+                borderWidth: focused ? 1.5 : StyleSheet.hairlineWidth,
+              },
+              elevation(c, 1),
+            ]}
+          >
+            {/* Bilingual Content Body */}
+            <View style={display === "both" && sideBySide ? styles.splitCols : styles.stackCols}>
+              {/* English Original */}
+              {display !== "ko" && (
+                <View
+                  style={[
+                    display === "both" && sideBySide
+                      ? [styles.enColWide, { borderRightColor: c.line }]
+                      : display === "both"
+                        ? [styles.enBoxMobile, { backgroundColor: c.surface2, borderLeftColor: c.lineStrong }]
+                        : undefined,
+                  ]}
+                >
+                  {display === "both" && (
+                    <T v="caption" color={c.muted} style={{ fontSize: 10.5, letterSpacing: 0.8, marginBottom: 5 }}>
+                      ORIGINAL
+                    </T>
+                  )}
+                  <MarkedEnglish
+                    text={p.text}
+                    highlights={highlights}
+                    heading={false}
+                    fontSize={koSize}
+                    searchQuery={searchQuery}
+                  />
+                </View>
+              )}
+
+              {/* Korean Translation */}
+              {display !== "en" && (
+                <View style={display === "both" && sideBySide ? styles.koColWide : undefined}>
+                  {display === "both" && (
+                    <T v="caption" color={c.brandInk} style={{ fontSize: 10.5, letterSpacing: 0.8, marginBottom: 5 }}>
+                      한국어 번역
+                    </T>
+                  )}
+                  {loading && !tr ? (
+                    <Skeleton lines={3} widths={["100%", "94%", "70%"]} />
+                  ) : (
+                    <Text
+                      selectable
+                      style={{
+                        fontFamily: koFamily,
+                        fontSize: koSize,
+                        lineHeight: koLine,
+                        letterSpacing: -0.15,
+                        color: c.ink,
+                      }}
+                    >
+                      {tr?.translation || p.text}
+                    </Text>
+                  )}
+                </View>
+              )}
+            </View>
+
+            {/* Tutor Insight Box (과외 해설) */}
+            {showExplain && (loading && !tr ? null : !!tr?.explanation) && (
+              <View style={[styles.tutorBox, { backgroundColor: c.brandSoft, borderColor: c.brandBorder }]}>
+                <View style={styles.tutorHead}>
+                  <Icon name="bulb" size={14} color={c.brandInk} />
+                  <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold }}>
+                    {lang === "ko" ? "과외 해설" : "Tutor insight"}
+                  </T>
+                </View>
+                <T v="small" color={c.ink} style={{ lineHeight: 23 }} selectable>
+                  {tr?.explanation}
+                </T>
+              </View>
+            )}
+
+            {/* Subtle Action Footer */}
+            <View style={[styles.cardFoot, { borderTopColor: c.line }]}>
+              <T v="caption" color={c.muted} style={{ fontSize: 11 }}>
+                p.{pageNo} · ¶{i + 1}
+              </T>
+              <View style={{ flex: 1 }} />
+              <Pressable
+                onPress={() => onAsk(i)}
+                hitSlop={8}
+                style={({ pressed }) => [styles.footBtn, cursorPointer, { opacity: pressed ? 0.6 : 1 }]}
+              >
+                <Icon name="chatbubble-outline" size={13} color={c.muted} />
+                <T v="caption" color={c.muted}>
+                  질문
+                </T>
+              </Pressable>
+              <Pressable
+                onPress={() => onAddNote(i, p.text)}
+                hitSlop={8}
+                style={({ pressed }) => [styles.footBtn, cursorPointer, { opacity: pressed ? 0.6 : 1 }]}
+              >
+                <Icon name="bookmark-outline" size={13} color={c.muted} />
+                <T v="caption" color={c.muted}>
+                  메모
+                </T>
+              </Pressable>
+              <Pressable
+                onPress={() => onSaveCard(i, p.text, tr?.translation || tr?.explanation || "")}
+                hitSlop={8}
+                style={({ pressed }) => [styles.footBtn, cursorPointer, { opacity: pressed ? 0.6 : 1 }]}
+              >
+                <Icon name="albums-outline" size={13} color={c.brandInk} />
+                <T v="caption" color={c.brandInk}>
+                  카드
+                </T>
+              </Pressable>
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+});
+
+const styles = StyleSheet.create({
+  page: { paddingHorizontal: space.lg, gap: space.md, paddingBottom: space.md },
+  pageDivider: { flexDirection: "row", alignItems: "center", gap: space.md, marginTop: space.md, marginBottom: space.xs },
+  rule: { flex: 1, height: StyleSheet.hairlineWidth },
+  pagePill: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },
+  emptyCard: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, alignItems: "center" },
+  headingWrap: { paddingHorizontal: 4, paddingTop: space.md, paddingBottom: space.xs, gap: 4 },
+  card: { borderRadius: radius.lg, padding: space.lg, gap: space.md },
+  stackCols: { gap: space.md },
+  splitCols: { flexDirection: "row", gap: space.lg, alignItems: "flex-start" },
+  enColWide: { flex: 0.92, paddingRight: space.lg, borderRightWidth: StyleSheet.hairlineWidth },
+  koColWide: { flex: 1.08 },
+  enBoxMobile: { borderRadius: radius.sm, borderLeftWidth: 3, paddingHorizontal: space.md, paddingVertical: 10 },
+  tutorBox: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.md, gap: 6 },
+  tutorHead: { flexDirection: "row", alignItems: "center", gap: 5 },
+  cardFoot: { flexDirection: "row", alignItems: "center", gap: space.md, paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth },
+  footBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 2 },
+});

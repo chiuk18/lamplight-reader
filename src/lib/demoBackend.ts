@@ -353,13 +353,41 @@ export function createDemoBackend(): Backend {
       }
     },
     async passage(id, _page, lang, text, mode) {
-      await wait(280);
+      await wait(240);
       if (localDocs.has(id)) {
         return lang === "ko"
           ? `**선택한 문단 (${mode === "translate" ? "번역 미리보기" : "핵심 요약"})**\n\n> ${text.slice(0, 240)}${text.length > 240 ? "…" : ""}\n\nSupabase + Claude 서버를 연결하면 이 문단의 자연스러운 한국어 번역과 쉬운 풀이가 바로 생성됩니다.`
           : `**Selected passage**\n\n> ${text.slice(0, 240)}${text.length > 240 ? "…" : ""}\n\nConnect Supabase + Claude for live AI explanation.`;
       }
       return demoPassage(text, mode, lang);
+    },
+    async getPageTranslation(id, page, lang, paragraphs) {
+      if (localDocs.has(id)) {
+        return {
+          page,
+          lang,
+          items: paragraphs.map((text, index) => ({
+            index,
+            translation:
+              lang === "ko"
+                ? `[로컬 PDF 원문 추출] ${text}`
+                : text,
+            explanation:
+              lang === "ko"
+                ? "Supabase + Claude API 서버를 연결하면 이 문단의 자연스러운 전문 번역과 과외식 해설이 자동으로 채워집니다."
+                : "Connect Supabase + Claude API for full paragraph-by-paragraph translation and commentary.",
+          })),
+        };
+      }
+      return {
+        page,
+        lang,
+        items: paragraphs.map((text, index) => ({
+          index,
+          translation: demoPassage(text, "translate", lang),
+          explanation: demoPassage(text, "explain", lang),
+        })),
+      };
     },
     // Local in-browser / on-device PDF upload in Demo mode!
     async startUpload(input) {

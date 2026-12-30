@@ -1,4 +1,4 @@
-import type { DocMap, Lang, PageExplanation, Plan, TextItem } from "../../supabase/functions/_shared/types.ts";
+import type { DocMap, Lang, PageExplanation, PageTranslation, Plan, TextItem } from "../../supabase/functions/_shared/types.ts";
 import type { Flashcard, RecallAnswer, RecallGrade, RecallLevel, RecallPlan, ReviewRating, SectionProgress } from "../../supabase/functions/_shared/recall.ts";
 
 export interface DocSummary {
@@ -76,6 +76,8 @@ export interface Backend {
   uploadPageImage?(documentId: string, pageNo: number, jpegBase64: string): Promise<void>;
   /** explain or translate one paragraph */
   passage?(id: string, page: number, lang: Lang, text: string, mode: "explain" | "translate"): Promise<string>;
+  /** Full paragraph-by-paragraph translation + tutor commentary for a page */
+  getPageTranslation?(id: string, page: number, lang: Lang, paragraphs: string[]): Promise<PageTranslation>;
   prepare?(documentId: string): Promise<void>;
   setLang?(lang: Lang): Promise<void>;
   getConsent?(): Promise<boolean>;

@@ -162,6 +162,35 @@ export function createServerBackend(db: SupabaseClient, userId: string): Backend
       return r.text;
     },
 
+    async getPageTranslation(id, page, lang, paragraphs) {
+      const cacheKey = `lamplight.bilingual.${id}.${page}.${lang}`;
+      try {
+        const cached = localStorage.getItem(cacheKey);
+        if (cached) {
+          const parsed = JSON.parse(cached) as import("../../supabase/functions/_shared/types.ts").PageTranslation;
+          if (parsed.items?.length === paragraphs.length) return parsed;
+        }
+      } catch {
+        // ignore cache read error
+      }
+      const items = await Promise.all(
+        paragraphs.map(async (text, index) => {
+          const [tr, ex] = await Promise.all([
+            call<{ text: string }>("passage", { documentId: id, page, lang, text, mode: "translate" }).then((r) => r.text).catch(() => text),
+            call<{ text: string }>("passage", { documentId: id, page, lang, text, mode: "explain" }).then((r) => r.text).catch(() => ""),
+          ]);
+          return { index, translation: tr, explanation: ex };
+        }),
+      );
+      const out = { page, lang, items };
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify(out));
+      } catch {
+        // best effort
+      }
+      return out;
+    },
+
     async recallPlan(id, lang) {
       return await call<{ plan: RecallPlan; progress: SectionProgress[] }>("recall-plan", { documentId: id, lang });
     },
