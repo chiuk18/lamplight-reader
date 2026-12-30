@@ -427,11 +427,12 @@ export default function Reader() {
     </Pressable>
   );
 
-  // Virtualized Original PDF View (safe for 150-page papers + cross-platform zoom)
+  // Virtualized Original PDF View (no nested ScrollView at 100% zoom so iOS Safari vertical scroll is native 60fps!)
   const original = (
     <FlatList
       key="original-list"
       ref={origList}
+      style={{ flex: 1 }}
       data={pages}
       keyExtractor={(p) => String(p.pageNo)}
       onViewableItemsChanged={onViewable}
@@ -439,6 +440,8 @@ export default function Reader() {
       windowSize={5}
       maxToRenderPerBatch={3}
       initialNumToRender={3}
+      nestedScrollEnabled
+      keyboardDismissMode="on-drag"
       removeClippedSubviews={Platform.OS === "android"}
       onScrollToIndexFailed={(info) => {
         setTimeout(() => {
@@ -446,19 +449,14 @@ export default function Reader() {
         }, 120);
       }}
       contentContainerStyle={{
-        paddingTop: headerH + space.md,
-        paddingBottom: wide ? 86 : PEEK + insets.bottom + space.xxl,
+        paddingTop: (immersed && !wide ? insets.top + space.md : headerH + space.md),
+        paddingBottom: wide ? 86 : PEEK + insets.bottom + 90,
         alignItems: "center",
         gap: GAP,
       }}
       ListFooterComponent={<View style={{ width: Math.min(pageWidth, centerAvailW - space.xl) }}>{reviewCard}</View>}
-      renderItem={({ item }) => (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={zoom > 1}
-          scrollEnabled={zoom > 1}
-          contentContainerStyle={{ paddingHorizontal: zoom > 1 ? space.md : 0, alignItems: "center" }}
-        >
+      renderItem={({ item }) => {
+        const canvas = (
           <PageCanvas
             page={item}
             width={pageWidth}
@@ -473,11 +471,21 @@ export default function Reader() {
               if (item.pageNo !== page) setPage(item.pageNo);
               setActive(i);
             }}
-            onPressPage={toggleImmersion}
             onSaveCard={handleSaveHighlightCard}
           />
-        </ScrollView>
-      )}
+        );
+        if (zoom <= 1) return canvas;
+        return (
+          <ScrollView
+            horizontal
+            nestedScrollEnabled
+            showsHorizontalScrollIndicator
+            contentContainerStyle={{ paddingHorizontal: space.md, alignItems: "center" }}
+          >
+            {canvas}
+          </ScrollView>
+        );
+      }}
     />
   );
 
@@ -486,19 +494,22 @@ export default function Reader() {
     <FlatList
       key="reading-list"
       ref={readList}
+      style={{ flex: 1 }}
       data={pages}
       keyExtractor={(p) => String(p.pageNo)}
       onViewableItemsChanged={onViewable}
       viewabilityConfig={VIEWABILITY_CONFIG}
       windowSize={5}
+      nestedScrollEnabled
+      keyboardDismissMode="on-drag"
       onScrollToIndexFailed={(info) => {
         setTimeout(() => {
           readList.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true });
         }, 120);
       }}
       contentContainerStyle={{
-        paddingTop: headerH,
-        paddingBottom: wide ? 86 : PEEK + insets.bottom + space.xxl,
+        paddingTop: (immersed && !wide ? insets.top + space.md : headerH),
+        paddingBottom: wide ? 86 : PEEK + insets.bottom + 90,
         maxWidth: 700,
         alignSelf: "center",
         width: "100%",
@@ -556,7 +567,7 @@ export default function Reader() {
   );
 
   // Floating Zoom & Quick Page Navigation Bar (hidden on mobile whenever tutor sheet is expanded!)
-  const navPill = (wide || (!immersed && (snap === "peek" || snap === "closed"))) && (
+  const navPill = (wide || snap === "peek" || snap === "closed") && (
     <View
       style={[
         styles.navPill,
@@ -596,21 +607,25 @@ export default function Reader() {
         </>
       )}
 
-      {!wide && snap === "closed" && !sel && (
+      {!wide && !sel && (
         <>
           <View style={[styles.vSep, { backgroundColor: c.line }]} />
-          <Pressable
-            onPress={() => {
-              setImmersed(false);
-              sheet.current?.snap("peek");
-            }}
-            style={[styles.openTutorBtn, cursorPointer, { backgroundColor: c.brandSoft }]}
-          >
-            <Icon name="sparkles" size={13} color={c.brandInk} />
-            <T v="caption" color={c.brandInk}>
-              해설
-            </T>
-          </Pressable>
+          {snap === "closed" ? (
+            <Pressable
+              onPress={() => {
+                setImmersed(false);
+                sheet.current?.snap("peek");
+              }}
+              style={[styles.openTutorBtn, cursorPointer, { backgroundColor: c.brandSoft }]}
+            >
+              <Icon name="sparkles" size={13} color={c.brandInk} />
+              <T v="caption" color={c.brandInk}>
+                해설
+              </T>
+            </Pressable>
+          ) : (
+            <IconButton name={immersed ? "contract-outline" : "expand-outline"} label="전체 화면 전환" size={16} onPress={toggleImmersion} />
+          )}
         </>
       )}
     </View>
@@ -710,20 +725,20 @@ export default function Reader() {
   if (wide) {
     const rightW = Math.min(430, Math.max(330, Math.round(width * 0.34)));
     return (
-      <View style={{ flex: 1, backgroundColor: c.bg, flexDirection: "row" }}>
+      <View style={{ flex: 1, minHeight: 0, backgroundColor: c.bg, flexDirection: "row" }}>
         {showLeftRail && (
-          <View style={[styles.leftRail, { paddingTop: insets.top, borderRightColor: c.line, backgroundColor: c.surface }]}>
+          <View style={[styles.leftRail, { minHeight: 0, paddingTop: insets.top, borderRightColor: c.line, backgroundColor: c.surface }]}>
             {outlinePanelNode}
           </View>
         )}
 
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, minHeight: 0 }}>
           {view === "original" ? original : reading}
           {header}
           {navPill}
         </View>
 
-        <View style={[styles.side, { width: rightW, borderLeftColor: c.line, backgroundColor: c.surface, paddingTop: insets.top }]}>
+        <View style={[styles.side, { width: rightW, minHeight: 0, borderLeftColor: c.line, backgroundColor: c.surface, paddingTop: insets.top }]}>
           <View style={[styles.sideTop, { borderBottomColor: c.line }]}>
             <Segmented<SideTab>
               value={sideTab}
@@ -753,7 +768,7 @@ export default function Reader() {
           {sideTab === "tutor" ? (
             <>
               <View style={{ paddingTop: space.md }}>{sheetHeader}</View>
-              <ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingBottom: space.xxl }}>{body}</ScrollView>
+              <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingHorizontal: space.xl, paddingBottom: space.xxl }}>{body}</ScrollView>
             </>
           ) : (
             backend && (
@@ -786,7 +801,7 @@ export default function Reader() {
     : [];
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.bg }}>
+    <View style={{ flex: 1, minHeight: 0, backgroundColor: c.bg }}>
       {view === "original" ? original : reading}
       {header}
       {!sel && navPill}
@@ -808,7 +823,16 @@ export default function Reader() {
         </View>
       )}
       <BottomSheet ref={sheet} peek={PEEK} header={sheetHeader} onSnap={setSnap}>
-        <ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingBottom: insets.bottom + space.xxl }}>{body}</ScrollView>
+        <ScrollView
+          style={{ flex: 1 }}
+          nestedScrollEnabled
+          contentContainerStyle={{
+            paddingHorizontal: space.xl,
+            paddingBottom: (snap === "half" ? Math.round(height * 0.42) : 0) + insets.bottom + space.xxl + 32,
+          }}
+        >
+          {body}
+        </ScrollView>
       </BottomSheet>
       {backend && (
         <ChatSheet

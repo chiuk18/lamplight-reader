@@ -49,11 +49,18 @@ export function PageCanvas({
   const below = activeBox ? activeBox.y + activeBox.h < 0.72 : true;
 
   const tintColor = tint === "sepia" ? "rgba(218, 184, 122, 0.24)" : tint === "dim" ? "rgba(18, 18, 24, 0.26)" : null;
+  const webScrollHint = Platform.OS === "web" ? ({ touchAction: "pan-y", userSelect: "none" } as object) : null;
 
   return (
-    <View style={[styles.page, elevation(c, 2), { width, height }]}>
-      <Pressable onPress={() => (active !== null ? onPressHighlight(null) : onPressPage?.())} style={StyleSheet.absoluteFill}>
-        <Image source={page.image} style={{ width, height }} contentFit="contain" transition={140} accessibilityLabel={`${page.pageNo}쪽`} />
+    <View style={[styles.page, elevation(c, 2), { width, height }, webScrollHint]}>
+      <Pressable
+        onPress={active !== null ? () => onPressHighlight(null) : onPressPage}
+        disabled={active === null && !onPressPage}
+        style={[StyleSheet.absoluteFill, webScrollHint]}
+      >
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <Image source={page.image} style={{ width, height }} contentFit="contain" transition={140} accessibilityLabel={`${page.pageNo}쪽`} />
+        </View>
       </Pressable>
 
       {/* Gentle paper/night tint overlay to prevent dark-room glare */}

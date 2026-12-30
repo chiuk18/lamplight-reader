@@ -99,7 +99,7 @@ export const BottomSheet = forwardRef<BottomSheetHandle, { peek: number; header:
         </View>
         {header}
       </View>
-      <View style={{ flex: 1 }}>{children}</View>
+      <View style={{ flex: 1, minHeight: 0 }}>{children}</View>
     </Animated.View>
   );
 });

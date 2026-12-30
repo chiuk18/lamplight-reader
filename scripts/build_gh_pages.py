@@ -55,6 +55,10 @@ pwa_head = (
     f'<meta name="theme-color" content="#F7F6F2" />'
     f'<link rel="apple-touch-icon" href="{BASE_URL}/apple-touch-icon.png" />'
     f'<link rel="manifest" href="{BASE_URL}/manifest.json" />'
+    f'<style>'
+    f'html,body,#root{{height:100%;height:100dvh;overscroll-behavior:none;}}'
+    f'img{{-webkit-user-drag:none;-webkit-touch-callout:none;}}'
+    f'</style>'
 )
 
 html = html.replace(
