@@ -1,16 +1,18 @@
 import { Image } from "expo-image";
 import { useMemo } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
+import type { InkStroke } from "../lib/annotations";
 import type { PageData } from "../lib/backend";
 import type { PdfTint } from "../lib/readerPrefs";
 import { rectsForPhrase } from "../../supabase/functions/_shared/highlights.ts";
 import type { Highlight, Lang } from "../../supabase/functions/_shared/types.ts";
 import { elevation, HL, radius, space, useColors } from "../theme";
+import { AnnotationOverlay, type DrawTool, type SnipResult } from "./AnnotationOverlay";
 import { Chip, cursorPointer, Icon, T } from "./ui";
 
 const blend = Platform.OS === "web" ? ({ mixBlendMode: "multiply" } as object) : null;
 
-/** One page image with marker-style highlights, search hits, PDF tint, bookmark badge, and interactive note card. */
+/** One page image with marker-style highlights, direct SVG pen/highlighter ink, Moonlight Snip-to-Ask, search hits, PDF tint, and bookmark badge. */
 export function PageCanvas({
   page,
   width,
@@ -20,6 +22,11 @@ export function PageCanvas({
   tint = "none",
   bookmarked = false,
   searchQuery = "",
+  strokes = [],
+  drawTool = "off",
+  drawColor = "#FDE047",
+  onAddStroke,
+  onSnip,
   onPressHighlight,
   onPressPage,
   onSaveCard,
@@ -32,6 +39,11 @@ export function PageCanvas({
   tint?: PdfTint;
   bookmarked?: boolean;
   searchQuery?: string;
+  strokes?: InkStroke[];
+  drawTool?: DrawTool;
+  drawColor?: string;
+  onAddStroke?: (stroke: InkStroke) => void;
+  onSnip?: (res: SnipResult) => void;
   onPressHighlight: (i: number | null) => void;
   onPressPage?: () => void;
   onSaveCard?: (h: Highlight) => void;
@@ -49,13 +61,13 @@ export function PageCanvas({
   const below = activeBox ? activeBox.y + activeBox.h < 0.72 : true;
 
   const tintColor = tint === "sepia" ? "rgba(218, 184, 122, 0.24)" : tint === "dim" ? "rgba(18, 18, 24, 0.26)" : null;
-  const webScrollHint = Platform.OS === "web" ? ({ touchAction: "pan-y", userSelect: "none" } as object) : null;
+  const webScrollHint = Platform.OS === "web" && drawTool === "off" ? ({ touchAction: "pan-y", userSelect: "none" } as object) : null;
 
   return (
     <View style={[styles.page, elevation(c, 2), { width, height }, webScrollHint]}>
       <Pressable
         onPress={active !== null ? () => onPressHighlight(null) : onPressPage}
-        disabled={active === null && !onPressPage}
+        disabled={drawTool !== "off" || (active === null && !onPressPage)}
         style={[StyleSheet.absoluteFill, webScrollHint]}
       >
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -94,26 +106,32 @@ export function PageCanvas({
         />
       ))}
 
-      {/* AI key-phrase highlight boxes */}
+      {/* AI key-phrase highlight boxes (generous thumb hit area + explicit zIndex above base canvas) */}
       {boxes.map((rects, i) =>
         rects.map((r, j) => (
           <Pressable
             key={`${i}-${j}`}
-            onPress={() => onPressHighlight(active === i ? null : i)}
+            onPress={(e) => {
+              e.stopPropagation?.();
+              if (drawTool === "off") onPressHighlight(active === i ? null : i);
+            }}
             accessibilityRole="button"
             accessibilityLabel={highlights[i].phrase}
-            hitSlop={4}
+            hitSlop={10}
             style={[
               cursorPointer,
               {
                 position: "absolute",
-                left: r.x * width - 1.5,
-                top: r.y * height,
-                width: r.w * width + 3,
-                height: r.h * height,
-                borderRadius: 2,
+                left: r.x * width - 3,
+                top: Math.max(0, r.y * height - 3),
+                width: r.w * width + 6,
+                height: Math.max(18, r.h * height + 6),
+                borderRadius: 4,
                 backgroundColor: HL[highlights[i].kind].fill,
-                opacity: active === null ? 0.5 : active === i ? 0.78 : 0.16,
+                borderBottomWidth: active === i ? 2 : 1,
+                borderBottomColor: HL[highlights[i].kind].ink,
+                opacity: active === null ? 0.56 : active === i ? 0.85 : 0.18,
+                zIndex: 6,
               },
               blend,
             ]}
@@ -121,8 +139,22 @@ export function PageCanvas({
         )),
       )}
 
-      {/* Interactive Note Card for Active Highlight */}
-      {active !== null && activeBox && highlights[active] && (
+      {/* Direct Vector Ink (Highlighter/Pen) & Moonlight Snip-to-Ask Overlay */}
+      {(strokes.length > 0 || drawTool !== "off") && (
+        <AnnotationOverlay
+          width={width}
+          height={height}
+          strokes={strokes}
+          tool={drawTool}
+          color={drawColor}
+          items={page.items}
+          onAddStroke={(s) => onAddStroke?.(s)}
+          onSnip={(r) => onSnip?.(r)}
+        />
+      )}
+
+      {/* Interactive Note Card for Active Highlight (clamped strictly inside page so FlatList never clips it!) */}
+      {drawTool === "off" && active !== null && activeBox && highlights[active] && (
         <View
           style={[
             styles.note,
@@ -130,9 +162,12 @@ export function PageCanvas({
             {
               width: cardW,
               backgroundColor: c.surface,
-              borderColor: c.lineStrong,
+              borderColor: HL[highlights[active].kind].fill,
+              borderWidth: 1.5,
               left: Math.max(space.sm, Math.min(activeBox.x * width, width - cardW - space.sm)),
-              ...(below ? { top: (activeBox.y + activeBox.h) * height + 8 } : { bottom: height - activeBox.y * height + 8 }),
+              ...(below
+                ? { top: Math.min(height - 140, (activeBox.y + activeBox.h) * height + 10) }
+                : { top: Math.max(space.sm, activeBox.y * height - 135) }),
             },
           ]}
         >
@@ -142,20 +177,32 @@ export function PageCanvas({
               color={c.isDark ? HL[highlights[active].kind].darkInk : HL[highlights[active].kind].ink}
               bg={HL[highlights[active].kind].fill + (c.isDark ? "28" : "55")}
             />
-            {onSaveCard && (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              {onSaveCard && (
+                <Pressable
+                  onPress={() => onSaveCard(highlights[active])}
+                  hitSlop={8}
+                  style={({ pressed }) => [styles.saveBtn, cursorPointer, { backgroundColor: c.brandSoft, opacity: pressed ? 0.7 : 1 }]}
+                >
+                  <Icon name="albums-outline" size={12} color={c.brandInk} />
+                  <T v="caption" color={c.brandInk} style={{ fontSize: 11 }}>
+                    {lang === "ko" ? "+ 카드" : "+ Card"}
+                  </T>
+                </Pressable>
+              )}
               <Pressable
-                onPress={() => onSaveCard(highlights[active])}
+                onPress={() => onPressHighlight(null)}
                 hitSlop={8}
-                style={({ pressed }) => [styles.saveBtn, cursorPointer, { backgroundColor: c.surface2, opacity: pressed ? 0.7 : 1 }]}
+                style={({ pressed }) => [styles.closeBtn, cursorPointer, { backgroundColor: c.surface2, opacity: pressed ? 0.7 : 1 }]}
               >
-                <Icon name="albums-outline" size={12} color={c.ink} />
-                <T v="caption" style={{ fontSize: 11 }}>
-                  {lang === "ko" ? "+ 카드" : "+ Card"}
-                </T>
+                <Icon name="close" size={13} color={c.muted} />
               </Pressable>
-            )}
+            </View>
           </View>
-          <T v="small" style={{ marginTop: 6 }}>
+          <T v="caption" color={c.muted} numberOfLines={2} style={{ marginTop: 6 }}>
+            “{highlights[active].phrase}”
+          </T>
+          <T v="small" color={c.ink} style={{ marginTop: 4, lineHeight: 21 }}>
             {highlights[active].note}
           </T>
         </View>
@@ -167,7 +214,8 @@ export function PageCanvas({
 const styles = StyleSheet.create({
   page: { backgroundColor: "#fff", borderRadius: 6, overflow: "visible" },
   bmRibbon: { position: "absolute", top: 0, right: 14, width: 22, height: 26, borderBottomLeftRadius: 6, borderBottomRightRadius: 6, alignItems: "center", justifyContent: "center", zIndex: 3 },
-  note: { position: "absolute", borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.md, zIndex: 10 },
+  note: { position: "absolute", borderRadius: radius.md, padding: space.md, zIndex: 20 },
   noteTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 },
   saveBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill },
+  closeBtn: { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center" },
 });

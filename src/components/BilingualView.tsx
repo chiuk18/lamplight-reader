@@ -1,29 +1,34 @@
 import { Image } from "expo-image";
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { findPhrase } from "../../supabase/functions/_shared/highlights.ts";
 import type { Paragraph } from "../../supabase/functions/_shared/paragraphs.ts";
 import type { DocKind, Highlight, Lang, PageExplanation, PageTranslation } from "../../supabase/functions/_shared/types.ts";
 import type { ReaderPrefs } from "../lib/readerPrefs";
+import type { TranscriptCue } from "../lib/transcript";
 import { elevation, font, HL, radius, space, useColors } from "../theme";
 import { MarkdownText } from "./MarkdownText";
-import { cursorPointer, Icon, Skeleton, T } from "./ui";
+import { Chip, cursorPointer, Icon, Skeleton, T } from "./ui";
 
 export type BilingualDisplay = "both" | "ko" | "en";
 
-/** Highlights AI key phrases and search matches inline in the English original text. */
+/** Highlights AI key phrases (tappable!) and search matches inline in the English original text. */
 function MarkedEnglish({
   text,
   highlights,
   heading,
   fontSize,
   searchQuery,
+  activeHighlight,
+  onSelectHighlight,
 }: {
   text: string;
   highlights: Highlight[];
   heading: boolean;
   fontSize: number;
   searchQuery?: string;
+  activeHighlight: Highlight | null;
+  onSelectHighlight: (h: Highlight) => void;
 }) {
   const c = useColors();
   const parts = useMemo(() => {
@@ -62,7 +67,19 @@ function MarkedEnglish({
             {p.s}
           </Text>
         ) : p.h ? (
-          <Text key={i} style={{ backgroundColor: HL[p.h.kind].fill + (c.isDark ? "3A" : "7A"), color: c.ink }}>
+          <Text
+            key={i}
+            onPress={() => onSelectHighlight(p.h!)}
+            style={[
+              cursorPointer,
+              {
+                backgroundColor: HL[p.h.kind].fill + (activeHighlight?.phrase === p.h.phrase ? (c.isDark ? "66" : "B8") : c.isDark ? "3A" : "7A"),
+                color: c.ink,
+                textDecorationLine: "underline",
+                textDecorationColor: HL[p.h.kind].ink,
+              },
+            ]}
+          >
             {p.s}
           </Text>
         ) : (
@@ -75,8 +92,8 @@ function MarkedEnglish({
 
 /**
  * Full-document bilingual translation + visual tutor view.
- * - Lecture Slides: renders the crisp Slide Visual Canvas first + Visual Guide + Hidden Logic + Formula Steps + Exam Point, followed by bullet-by-bullet bilingual translation.
- * - Academic Papers: clean continuous paragraph-by-paragraph bilingual editorial cards (2-column on iPad/Mac, stacked on Mobile).
+ * - Lecture Slides: renders the crisp Slide Visual Canvas first + Visual Guide + Hidden Logic + Formula Steps + Exam Point + Professor Transcript Cues, followed by bullet-by-bullet bilingual translation.
+ * - Academic Papers: clean continuous paragraph-by-paragraph bilingual editorial cards (2-column on iPad/Mac, stacked on Mobile) with tappable highlight popovers.
  */
 export const BilingualPage = memo(function BilingualPage({
   pageNo,
@@ -84,6 +101,7 @@ export const BilingualPage = memo(function BilingualPage({
   image,
   aspectRatio = 1.333,
   explanation,
+  transcriptCues = [],
   paras,
   translation,
   loading,
@@ -96,6 +114,7 @@ export const BilingualPage = memo(function BilingualPage({
   bookmarked,
   searchQuery,
   onOpenOriginal,
+  onOpenTranscript,
   onAsk,
   onSaveCard,
   onAddNote,
@@ -107,6 +126,7 @@ export const BilingualPage = memo(function BilingualPage({
   image?: number | { uri: string };
   aspectRatio?: number;
   explanation?: PageExplanation | null;
+  transcriptCues?: TranscriptCue[];
   paras: Paragraph[];
   translation: PageTranslation | null;
   loading: boolean;
@@ -119,6 +139,7 @@ export const BilingualPage = memo(function BilingualPage({
   bookmarked?: boolean;
   searchQuery?: string;
   onOpenOriginal?: () => void;
+  onOpenTranscript?: () => void;
   onAsk: (i: number) => void;
   onSaveCard: (i: number, original: string, translated: string) => void;
   onAddNote: (i: number, original: string) => void;
@@ -126,6 +147,7 @@ export const BilingualPage = memo(function BilingualPage({
   highlightIndex?: number | null;
 }) {
   const c = useColors();
+  const [selectedHl, setSelectedHl] = useState<{ paraIdx: number; hl: Highlight } | null>(null);
   const koSize = prefs.fontSize;
   const koLine = Math.round(prefs.fontSize * Math.max(1.68, prefs.lineScale));
   const koFamily = font.regular;
@@ -147,6 +169,12 @@ export const BilingualPage = memo(function BilingualPage({
   const examBorder = c.isDark ? "#7F1D1D" : "#FECDD3";
   const examInk = c.isDark ? "#FDA4AF" : "#BE123C";
 
+  const keyCueBg = c.isDark ? "#241D0E" : "#FFFBEB";
+  const keyCueBorder = c.isDark ? "#78350F" : "#FDE68A";
+  const keyCueInk = c.isDark ? "#FCD34D" : "#B45309";
+
+  const importantCues = transcriptCues.filter((x) => x.level === "exam" || x.level === "key");
+
   return (
     <View style={styles.page}>
       {/* Editorial Page / Slide Marker */}
@@ -162,7 +190,7 @@ export const BilingualPage = memo(function BilingualPage({
         <View style={[styles.rule, { backgroundColor: c.line }]} />
       </View>
 
-      {/* Slide Visual Card + Diagram/Inference Breakdown (Shown inline so graphs & explanations stay together!) */}
+      {/* Slide Visual Card + Diagram/Inference Breakdown + Matched Professor Transcript Signals */}
       {isSlide && !!image && (
         <View style={[styles.slideVisualCard, { backgroundColor: c.surface, borderColor: c.line }, elevation(c, 1)]}>
           <Pressable onPress={onOpenOriginal} style={[styles.slideImgFrame, cursorPointer, { aspectRatio: Math.max(1.1, Math.min(2.1, aspectRatio)) }]}>
@@ -171,7 +199,7 @@ export const BilingualPage = memo(function BilingualPage({
               <View style={[styles.zoomBadge, { backgroundColor: "rgba(11,12,16,0.72)" }]}>
                 <Icon name="expand-outline" size={12} color="#FFF" />
                 <T v="caption" color="#FFF" style={{ fontSize: 11 }}>
-                  {lang === "ko" ? "원문 확대" : "Zoom"}
+                  {lang === "ko" ? "원문 확대·필기" : "Zoom & Draw"}
                 </T>
               </View>
             )}
@@ -186,6 +214,45 @@ export const BilingualPage = memo(function BilingualPage({
               <T v="h2" style={{ fontSize: 16.5, lineHeight: 25 }}>
                 {explanation.gist}
               </T>
+            </View>
+          )}
+
+          {/* Professor Transcript Matched Cues (🔴 Exam-Likely vs 🟠 Key Emphasis!) */}
+          {showExplain && importantCues.length > 0 && (
+            <View style={{ gap: space.sm }}>
+              {importantCues.map((cue) => {
+                const isExam = cue.level === "exam";
+                const bg = isExam ? examBg : keyCueBg;
+                const border = isExam ? examBorder : keyCueBorder;
+                const ink = isExam ? examInk : keyCueInk;
+                return (
+                  <Pressable
+                    key={cue.id}
+                    onPress={onOpenTranscript}
+                    style={[styles.insightBox, cursorPointer, { backgroundColor: bg, borderColor: border, borderWidth: isExam ? 1.5 : 1 }]}
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <View style={styles.tutorHead}>
+                        <Icon name={isExam ? "flame" : "mic"} size={14} color={ink} />
+                        <T v="caption" color={ink} style={{ fontFamily: font.bold }}>
+                          {isExam ? "강의 대본 · 시험 출제 유력" : "강의 대본 · 교수님 강조 핵심"}
+                        </T>
+                      </View>
+                      {!!cue.timestamp && (
+                        <T v="caption" color={ink} style={{ fontSize: 11 }}>
+                          {cue.timestamp}
+                        </T>
+                      )}
+                    </View>
+                    <T v="caption" color={ink} style={{ fontFamily: font.semibold }}>
+                      {cue.reason}
+                    </T>
+                    <T v="small" color={c.ink} style={{ lineHeight: 22 }} selectable>
+                      “{cue.quote}”
+                    </T>
+                  </Pressable>
+                );
+              })}
             </View>
           )}
 
@@ -320,7 +387,49 @@ export const BilingualPage = memo(function BilingualPage({
                     heading={false}
                     fontSize={koSize}
                     searchQuery={searchQuery}
+                    activeHighlight={selectedHl?.paraIdx === i ? selectedHl.hl : null}
+                    onSelectHighlight={(hl) =>
+                      setSelectedHl((cur) => (cur?.paraIdx === i && cur.hl.phrase === hl.phrase ? null : { paraIdx: i, hl }))
+                    }
                   />
+                  {/* Tappable Highlight Note Popover directly inside the card! */}
+                  {selectedHl?.paraIdx === i && (
+                    <View
+                      style={[
+                        styles.hlNoteBox,
+                        {
+                          backgroundColor: c.surface,
+                          borderColor: HL[selectedHl.hl.kind].fill,
+                        },
+                      ]}
+                    >
+                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                        <Chip
+                          text={`형광펜 · ${HL[selectedHl.hl.kind][lang]}`}
+                          color={c.isDark ? HL[selectedHl.hl.kind].darkInk : HL[selectedHl.hl.kind].ink}
+                          bg={HL[selectedHl.hl.kind].fill + (c.isDark ? "28" : "55")}
+                        />
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                          <Pressable
+                            onPress={() => onSaveCard(i, selectedHl.hl.phrase, selectedHl.hl.note)}
+                            hitSlop={6}
+                            style={[styles.miniPill, cursorPointer, { backgroundColor: c.brandSoft }]}
+                          >
+                            <Icon name="albums-outline" size={11} color={c.brandInk} />
+                            <T v="caption" color={c.brandInk} style={{ fontSize: 11 }}>
+                              + 카드
+                            </T>
+                          </Pressable>
+                          <Pressable onPress={() => setSelectedHl(null)} hitSlop={8} style={cursorPointer}>
+                            <Icon name="close" size={14} color={c.muted} />
+                          </Pressable>
+                        </View>
+                      </View>
+                      <T v="small" color={c.ink} style={{ lineHeight: 21 }}>
+                        {selectedHl.hl.note}
+                      </T>
+                    </View>
+                  )}
                 </View>
               )}
 
@@ -425,6 +534,8 @@ const styles = StyleSheet.create({
   koColWide: { flex: 1.08 },
   enBoxMobile: { borderRadius: radius.sm, borderLeftWidth: 3, paddingHorizontal: space.md, paddingVertical: 10 },
   tutorBox: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.md, gap: 6 },
+  hlNoteBox: { marginTop: 10, borderRadius: radius.md, borderWidth: 1.5, padding: space.sm, gap: 6 },
+  miniPill: { flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill },
   insightBox: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.md, gap: 6 },
   slideVisualCard: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: space.md, gap: space.md },
   slideImgFrame: { width: "100%", borderRadius: radius.md, overflow: "hidden", backgroundColor: "#FFFFFF", borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(0,0,0,0.08)" },

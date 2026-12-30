@@ -567,7 +567,24 @@ export default function Library() {
         {/* 2. Clean 1-Line GoodNotes Pill Bar (Documents / Favorites / Flashcards + Add) */}
         <View style={styles.tabBarRow}>
           <View style={styles.tabPills}>
-            {!activeFolder && (
+            {activeFolder ? (
+              <Pressable
+                onPress={() => {
+                  tap();
+                  router.push({ pathname: "/folder-study/[id]", params: { id: activeFolder.id } });
+                }}
+                style={({ pressed }) => [
+                  styles.navPill,
+                  cursorPointer,
+                  { backgroundColor: c.ink, borderColor: c.ink, opacity: pressed ? 0.85 : 1 },
+                ]}
+              >
+                <Icon name="sparkles" size={13} color={c.brand} />
+                <T v="caption" color={c.bg} style={{ fontFamily: font.bold }}>
+                  과목 통합 · 시험장 1장 요약
+                </T>
+              </Pressable>
+            ) : (
               <>
                 <Pressable
                   onPress={() => {

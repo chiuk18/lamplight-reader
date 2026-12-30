@@ -1,4 +1,5 @@
 import { BlurView } from "expo-blur";
+import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -13,18 +14,42 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { HIGHLIGHTER_COLORS, PEN_COLORS, type DrawTool, type SnipResult } from "../../components/AnnotationOverlay";
 import { BilingualPage, type BilingualDisplay } from "../../components/BilingualView";
 import { BottomSheet, type BottomSheetHandle, type SheetSnap } from "../../components/BottomSheet";
 import { ChatContent, ChatSheet } from "../../components/ChatSheet";
 import { ExplanationBody, importanceTone, PANEL_TEXT } from "../../components/ExplanationPanel";
 import { PageCanvas } from "../../components/PageCanvas";
 import { AppearanceModal, OutlinePanel, type OutlineTab } from "../../components/ReaderPanels";
+import { TranscriptModal } from "../../components/TranscriptModal";
 import { Button, Chip, cursorPointer, Icon, IconButton, Segmented, Skeleton, T, ToastBanner } from "../../components/ui";
-import { addNote, getBookmarks, getNotes, removeNote, toggleBookmark, touchLastRead, type UserNote } from "../../lib/annotations";
+import {
+  addNote,
+  addPageStroke,
+  clearPageStrokes,
+  getAllStrokes,
+  getBookmarks,
+  getNotes,
+  removeNote,
+  toggleBookmark,
+  touchLastRead,
+  undoPageStroke,
+  type InkStroke,
+  type UserNote,
+} from "../../lib/annotations";
 import type { DocSummary, PageData } from "../../lib/backend";
 import { select, tap } from "../../lib/haptics";
 import { getProgress, setProgress } from "../../lib/progress";
 import { useApp } from "../../lib/store";
+import {
+  clearTranscript,
+  getStoredTranscript,
+  matchTranscriptToPages,
+  restoreDemoTranscript,
+  saveTranscript,
+  type StoredTranscript,
+  type TranscriptCue,
+} from "../../lib/transcript";
 import { paragraphsOf } from "../../../supabase/functions/_shared/paragraphs.ts";
 import { findPhrase } from "../../../supabase/functions/_shared/highlights.ts";
 import { detectDocKind } from "../../../supabase/functions/_shared/prompts.ts";
@@ -75,6 +100,16 @@ export default function Reader() {
   const [notes, setNotes] = useState<UserNote[]>([]);
   const [toast, setToast] = useState<string | null>(null);
 
+  // Direct Pen/Highlighter + Moonlight Snip-to-Ask + Filmstrip + Single-Slide + Transcript Matching
+  const [drawBarOpen, setDrawBarOpen] = useState(false);
+  const [drawTool, setDrawTool] = useState<DrawTool>("off");
+  const [drawColor, setDrawColor] = useState<string>(HIGHLIGHTER_COLORS[0].color);
+  const [strokesByPage, setStrokesByPage] = useState<Record<number, InkStroke[]>>({});
+  const [filmstripOpen, setFilmstripOpen] = useState(false);
+  const [singleSlide, setSingleSlide] = useState(false);
+  const [storedTranscript, setStoredTranscript] = useState<StoredTranscript | null>(null);
+  const [transcriptOpen, setTranscriptOpen] = useState(false);
+
   const sheet = useRef<BottomSheetHandle>(null);
   const origList = useRef<FlatList<PageData>>(null);
   const biList = useRef<FlatList<PageData>>(null);
@@ -88,6 +123,10 @@ export default function Reader() {
   const showLeftRail = ultraWide && prefs.showOutline;
 
   const docKind: DocKind = useMemo(() => doc?.docKind ?? detectDocKind(pages), [doc?.docKind, pages]);
+  const matchedTranscript = useMemo(
+    () => (storedTranscript && pages.length ? matchTranscriptToPages(storedTranscript.rawText, storedTranscript.fileName, pages, storedTranscript.updatedAt) : null),
+    [storedTranscript, pages],
+  );
 
   const flash = useCallback((msg: string) => {
     setToast(msg);
@@ -111,6 +150,8 @@ export default function Reader() {
     if (!backend || !id) return;
     setBookmarks(getBookmarks(id));
     setNotes(getNotes(id));
+    setStrokesByPage(getAllStrokes(id));
+    setStoredTranscript(getStoredTranscript(id));
     touchLastRead(id);
     backend
       .getDocument(id)
@@ -421,11 +462,41 @@ export default function Reader() {
     </View>
   );
 
+  const handleSaveCueCard = useCallback(
+    (cue: TranscriptCue) => {
+      saveCard(
+        `[${cue.level === "exam" ? "시험 출제 유력" : "교수님 강조"} · ${cue.pageNo}쪽] ${cue.reason}`,
+        cue.quote.slice(0, 420),
+        cue.pageNo,
+        cue.headline,
+      );
+    },
+    [saveCard],
+  );
+
+  const handleSnip = useCallback(
+    (pageNo: number, res: SnipResult) => {
+      tap();
+      setPage(pageNo);
+      const posLabel =
+        res.rect.y < 0.35 ? "상단" : res.rect.y > 0.65 ? "하단" : "중앙";
+      const snippet = res.extractedText
+        ? `[${docKind === "slide" ? "슬라이드" : "페이지"} ${pageNo} 선택 영역(${posLabel})]\n"${res.extractedText}"`
+        : `[${docKind === "slide" ? "슬라이드" : "페이지"} ${pageNo} 그래프·도표 ${posLabel} 영역 캡처] 이 그림·수식 부분을 쉽게 해석해 줘`;
+      setDrawTool("off");
+      openAsk(snippet);
+      flash(lang === "ko" ? "선택한 영역을 AI 튜터에게 보냈어요" : "Sent selected region to AI Tutor");
+    },
+    [docKind, openAsk, flash, lang],
+  );
+
   const body = (
     <ExplanationBody
       lang={lang}
+      pageNo={page}
       docKind={docKind}
       data={entry.data}
+      transcriptCues={matchedTranscript?.byPage[page] ?? []}
       error={entry.error}
       onRetry={() => load(page, lang, true)}
       active={active}
@@ -437,6 +508,8 @@ export default function Reader() {
       }}
       onAsk={() => openAsk()}
       onJump={goTo}
+      onOpenTranscript={() => setTranscriptOpen(true)}
+      onSaveCueCard={handleSaveCueCard}
       onSaveHighlightCard={handleSaveHighlightCard}
       onSaveTermCard={handleSaveTermCard}
       pageCount={pages.length}
@@ -470,12 +543,71 @@ export default function Reader() {
     </Pressable>
   );
 
-  // 1) Original PDF View (virtualized, 60fps iOS Safari scrolling)
-  const original = (
+  const renderPageCanvas = (item: PageData) => {
+    const canvas = (
+      <PageCanvas
+        page={item}
+        width={pageWidth}
+        lang={lang}
+        tint={prefs.pdfTint}
+        bookmarked={bookmarks.includes(item.pageNo)}
+        searchQuery={searchQuery}
+        highlights={hlFor(item.pageNo)}
+        active={item.pageNo === page ? active : null}
+        strokes={strokesByPage[item.pageNo] ?? []}
+        drawTool={drawTool}
+        drawColor={drawColor}
+        onAddStroke={(stroke) => {
+          if (!id) return;
+          setStrokesByPage(addPageStroke(id, item.pageNo, stroke));
+        }}
+        onSnip={(res) => handleSnip(item.pageNo, res)}
+        onPressHighlight={(i) => {
+          tap();
+          if (item.pageNo !== page) setPage(item.pageNo);
+          setActive(i);
+        }}
+        onSaveCard={handleSaveHighlightCard}
+      />
+    );
+    if (zoom <= 1) return canvas;
+    return (
+      <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator contentContainerStyle={{ paddingHorizontal: space.md, alignItems: "center" }}>
+        {canvas}
+      </ScrollView>
+    );
+  };
+
+  // 1) Original PDF View (Vertical Continuous OR Horizontal Keynote Single-Slide Mode!)
+  const curPageData = pages[page - 1];
+  const original = singleSlide && curPageData ? (
+    <ScrollView
+      key="single-slide-view"
+      style={{ flex: 1 }}
+      scrollEnabled={drawTool === "off"}
+      contentContainerStyle={{
+        paddingTop: (immersed && !wide ? insets.top : headerH) + (drawBarOpen ? 58 : space.md),
+        paddingBottom: wide ? 110 : PEEK + insets.bottom + 110,
+        alignItems: "center",
+        gap: space.md,
+        minHeight: "100%",
+      }}
+    >
+      {renderPageCanvas(curPageData)}
+      <View style={styles.singleSlideArrows}>
+        <Button title="이전 슬라이드" icon="chevron-back" kind="secondary" small disabled={page <= 1} onPress={() => goTo(page - 1)} />
+        <T v="caption" color={c.muted}>
+          {page} / {pages.length}
+        </T>
+        <Button title="다음 슬라이드" icon="chevron-forward" kind="secondary" small disabled={page >= pages.length} onPress={() => goTo(page + 1)} />
+      </View>
+    </ScrollView>
+  ) : (
     <FlatList
       key="original-list"
       ref={origList}
       style={{ flex: 1 }}
+      scrollEnabled={drawTool === "off"}
       data={pages}
       keyExtractor={(p) => String(p.pageNo)}
       onViewableItemsChanged={onViewable}
@@ -492,42 +624,114 @@ export default function Reader() {
         }, 120);
       }}
       contentContainerStyle={{
-        paddingTop: immersed && !wide ? insets.top + space.md : headerH + space.md,
-        paddingBottom: wide ? 86 : PEEK + insets.bottom + 90,
+        paddingTop: (immersed && !wide ? insets.top : headerH) + (drawBarOpen ? 58 : space.md),
+        paddingBottom: wide ? 110 : PEEK + insets.bottom + 110,
         alignItems: "center",
         gap: GAP,
       }}
       ListFooterComponent={<View style={{ width: Math.min(pageWidth, centerAvailW - space.xl) }}>{reviewCard}</View>}
-      renderItem={({ item }) => {
-        const canvas = (
-          <PageCanvas
-            page={item}
-            width={pageWidth}
-            lang={lang}
-            tint={prefs.pdfTint}
-            bookmarked={bookmarks.includes(item.pageNo)}
-            searchQuery={searchQuery}
-            highlights={hlFor(item.pageNo)}
-            active={item.pageNo === page ? active : null}
-            onPressHighlight={(i) => {
-              tap();
-              if (item.pageNo !== page) setPage(item.pageNo);
-              setActive(i);
-            }}
-            onSaveCard={handleSaveHighlightCard}
-          />
-        );
-        if (zoom <= 1) return canvas;
-        return (
-          <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator contentContainerStyle={{ paddingHorizontal: space.md, alignItems: "center" }}>
-            {canvas}
-          </ScrollView>
-        );
-      }}
+      renderItem={({ item }) => renderPageCanvas(item)}
     />
   );
 
-  // 2) Full-Paper Bilingual Translation & Tutor Commentary View (NEW CROWN JEWEL!)
+  // Floating GoodNotes Pen/Highlighter & Moonlight Snip-to-Ask Toolbar
+  const drawToolbar = view === "original" && drawBarOpen && (
+    <View style={[styles.drawBar, elevation(c, 2), { top: headerH + 8, backgroundColor: c.surface, borderColor: c.lineStrong }]}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.drawBarInner}>
+        {(
+          [
+            { key: "off" as DrawTool, label: "보기", icon: "hand-left-outline" as const },
+            { key: "snip" as DrawTool, label: "영역 AI 질문", icon: "scan-outline" as const },
+            { key: "highlighter" as DrawTool, label: "형광펜", icon: "color-wand-outline" as const },
+            { key: "pen" as DrawTool, label: "펜", icon: "pencil-outline" as const },
+          ]
+        ).map((t) => {
+          const on = drawTool === t.key;
+          return (
+            <Pressable
+              key={t.key}
+              onPress={() => {
+                select();
+                setDrawTool(t.key);
+                if (t.key === "highlighter") setDrawColor(HIGHLIGHTER_COLORS[0].color);
+                else if (t.key === "pen") setDrawColor(PEN_COLORS[0].color);
+              }}
+              style={[
+                styles.drawChip,
+                cursorPointer,
+                { backgroundColor: on ? c.brand : c.surface2 },
+              ]}
+            >
+              <Icon name={t.icon} size={14} color={on ? "#1A1200" : c.ink} />
+              <T v="caption" color={on ? "#1A1200" : c.ink} style={{ fontFamily: on ? font.bold : font.medium }}>
+                {t.label}
+              </T>
+            </Pressable>
+          );
+        })}
+
+        {(drawTool === "highlighter" || drawTool === "pen") && (
+          <View style={styles.swatchRow}>
+            {(drawTool === "highlighter" ? HIGHLIGHTER_COLORS : PEN_COLORS).map((sw) => (
+              <Pressable
+                key={sw.id}
+                onPress={() => setDrawColor(sw.color)}
+                style={[
+                  styles.swatch,
+                  cursorPointer,
+                  { backgroundColor: sw.color, borderWidth: drawColor === sw.color ? 2.5 : 1, borderColor: drawColor === sw.color ? c.ink : "rgba(0,0,0,0.2)" },
+                ]}
+              />
+            ))}
+          </View>
+        )}
+
+        {(strokesByPage[page]?.length ?? 0) > 0 && (
+          <>
+            <IconButton
+              name="arrow-undo-outline"
+              label="되돌리기"
+              size={16}
+              onPress={() => {
+                if (!id) return;
+                setStrokesByPage(undoPageStroke(id, page));
+              }}
+            />
+            <IconButton
+              name="trash-outline"
+              label="필기 지우기"
+              size={16}
+              onPress={() => {
+                if (!id) return;
+                setStrokesByPage(clearPageStrokes(id, page));
+                flash("이 페이지 필기를 지웠어요");
+              }}
+            />
+          </>
+        )}
+
+        <IconButton
+          name="close"
+          label="필기 도구 닫기"
+          size={16}
+          onPress={() => {
+            setDrawTool("off");
+            setDrawBarOpen(false);
+          }}
+        />
+      </ScrollView>
+      {drawTool === "snip" && (
+        <View style={[styles.snipHint, { backgroundColor: c.brandSoft }]}>
+          <Icon name="scan-outline" size={12} color={c.brandInk} />
+          <T v="caption" color={c.brandInk} style={{ fontSize: 11.5 }}>
+            궁금한 그래프·표·수식 위를 손가락이나 마우스로 네모 드래그하면 AI가 바로 설명해 줘요
+          </T>
+        </View>
+      )}
+    </View>
+  );
+
+  // 2) Full-Paper / Full-Slide Bilingual Translation & Tutor Commentary View
   const bilingualHeaderBar = (
     <View style={[styles.biToolbar, { backgroundColor: c.surface, borderColor: c.line }]}>
       <Segmented<BilingualDisplay>
@@ -542,26 +746,56 @@ export default function Reader() {
           { key: "en", label: lang === "ko" ? "원문만" : "English" },
         ]}
       />
-      <Pressable
-        onPress={() => {
-          select();
-          setShowTutorInBilingual((v) => !v);
-        }}
-        style={({ pressed }) => [
-          styles.explainToggle,
-          cursorPointer,
-          {
-            backgroundColor: showTutorInBilingual ? c.brandSoft : c.surface2,
-            borderColor: showTutorInBilingual ? c.brandBorder : c.line,
-            opacity: pressed ? 0.75 : 1,
-          },
-        ]}
-      >
-        <Icon name={showTutorInBilingual ? "bulb" : "bulb-outline"} size={14} color={showTutorInBilingual ? c.brandInk : c.muted} />
-        <T v="caption" color={showTutorInBilingual ? c.brandInk : c.muted}>
-          {lang === "ko" ? "과외 해설" : "Notes"}
-        </T>
-      </Pressable>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <Pressable
+          onPress={() => {
+            tap();
+            setTranscriptOpen(true);
+          }}
+          style={({ pressed }) => [
+            styles.explainToggle,
+            cursorPointer,
+            {
+              backgroundColor: (matchedTranscript?.examCount ?? 0) > 0 ? (c.isDark ? "#2A151B" : "#FFF1F2") : c.surface2,
+              borderColor: (matchedTranscript?.examCount ?? 0) > 0 ? (c.isDark ? "#881337" : "#FECDD3") : c.line,
+              opacity: pressed ? 0.75 : 1,
+            },
+          ]}
+        >
+          <Icon
+            name="mic-outline"
+            size={14}
+            color={(matchedTranscript?.examCount ?? 0) > 0 ? (c.isDark ? "#FDA4AF" : "#BE123C") : c.muted}
+          />
+          <T
+            v="caption"
+            color={(matchedTranscript?.examCount ?? 0) > 0 ? (c.isDark ? "#FDA4AF" : "#BE123C") : c.muted}
+            style={{ fontFamily: font.semibold }}
+          >
+            {matchedTranscript ? `시험 유력 ${matchedTranscript.examCount}` : "대본"}
+          </T>
+        </Pressable>
+        <Pressable
+          onPress={() => {
+            select();
+            setShowTutorInBilingual((v) => !v);
+          }}
+          style={({ pressed }) => [
+            styles.explainToggle,
+            cursorPointer,
+            {
+              backgroundColor: showTutorInBilingual ? c.brandSoft : c.surface2,
+              borderColor: showTutorInBilingual ? c.brandBorder : c.line,
+              opacity: pressed ? 0.75 : 1,
+            },
+          ]}
+        >
+          <Icon name={showTutorInBilingual ? "bulb" : "bulb-outline"} size={14} color={showTutorInBilingual ? c.brandInk : c.muted} />
+          <T v="caption" color={showTutorInBilingual ? c.brandInk : c.muted}>
+            {lang === "ko" ? "과외 해설" : "Notes"}
+          </T>
+        </Pressable>
+      </View>
     </View>
   );
 
@@ -584,7 +818,7 @@ export default function Reader() {
       }}
       contentContainerStyle={{
         paddingTop: (immersed && !wide ? insets.top : headerH) + space.md,
-        paddingBottom: wide ? 90 : insets.bottom + 110,
+        paddingBottom: wide ? 110 : insets.bottom + 120,
         maxWidth: wide ? 900 : 680,
         alignSelf: "center",
         width: "100%",
@@ -601,6 +835,7 @@ export default function Reader() {
             image={item.image}
             aspectRatio={item.height ? item.width / item.height : 1.333}
             explanation={ex}
+            transcriptCues={matchedTranscript?.byPage[item.pageNo] ?? []}
             paras={paras[item.pageNo - 1]}
             translation={te?.data ?? null}
             loading={te?.loading ?? false}
@@ -618,6 +853,7 @@ export default function Reader() {
               setPage(item.pageNo);
               setView("original");
             }}
+            onOpenTranscript={() => setTranscriptOpen(true)}
             onAsk={(i) => openAsk(paras[item.pageNo - 1][i].text)}
             onSaveCard={(_i, orig, trText) => {
               saveCard(orig.slice(0, 180) + (orig.length > 180 ? "…" : ""), trText || `${item.pageNo}쪽 핵심 문단`, item.pageNo, orig.slice(0, 200));
@@ -641,7 +877,54 @@ export default function Reader() {
     />
   );
 
-  // Floating Page / Zoom / Summary Bar
+  // Slide / Page Thumbnail Filmstrip (GoodNotes / Keynote quick-jump!)
+  const filmstrip = filmstripOpen && (wide || snap === "peek" || snap === "closed") && (
+    <View
+      style={[
+        styles.filmstrip,
+        elevation(c, 3),
+        {
+          backgroundColor: c.surface,
+          borderColor: c.lineStrong,
+          bottom: wide ? 68 : snap === "closed" ? Math.max(insets.bottom, 16) + 52 : PEEK + insets.bottom + 62,
+        },
+      ]}
+    >
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingHorizontal: 10, alignItems: "center" }}>
+        {pages.map((p) => {
+          const activeSlide = p.pageNo === page;
+          const hasExam = (matchedTranscript?.byPage[p.pageNo] ?? []).some((x) => x.level === "exam");
+          const isLandscape = p.width > p.height;
+          return (
+            <Pressable
+              key={p.pageNo}
+              onPress={() => goTo(p.pageNo)}
+              style={[
+                styles.thumbItem,
+                cursorPointer,
+                {
+                  width: isLandscape ? 88 : 58,
+                  height: 66,
+                  borderColor: activeSlide ? c.brand : c.lineStrong,
+                  borderWidth: activeSlide ? 2.5 : 1,
+                },
+              ]}
+            >
+              <Image source={p.image} style={StyleSheet.absoluteFill} contentFit="cover" />
+              <View style={styles.thumbNo}>
+                <T v="caption" color="#FFF" style={{ fontSize: 10, fontFamily: font.bold }}>
+                  {p.pageNo}
+                </T>
+              </View>
+              {hasExam && <View style={styles.thumbExamDot} />}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+
+  // Floating Page / Filmstrip / Single-Slide / Draw / Summary Bar
   const navPill = (wide || snap === "peek" || snap === "closed") && (
     <View
       style={[
@@ -658,12 +941,12 @@ export default function Reader() {
       <Pressable
         onPress={() => {
           tap();
-          if (ultraWide) updatePrefs({ showOutline: true });
-          else setOutlineModal({ open: true, tab: "toc" });
+          setFilmstripOpen((v) => !v);
         }}
         style={[styles.pageJumpBtn, cursorPointer]}
       >
-        <T v="caption" style={{ fontSize: 13 }}>
+        <Icon name="grid-outline" size={13} color={filmstripOpen ? c.brandInk : c.muted} />
+        <T v="caption" color={filmstripOpen ? c.brandInk : c.ink} style={{ fontSize: 13 }}>
           {page} / {pages.length}
         </T>
       </Pressable>
@@ -672,13 +955,41 @@ export default function Reader() {
       {view === "original" && (
         <>
           <View style={[styles.vSep, { backgroundColor: c.line }]} />
-          <IconButton name="remove-outline" label="축소" size={17} onPress={() => setZoom((z) => Math.max(0.7, +(z - 0.15).toFixed(2)))} />
-          <Pressable onPress={() => setZoom(1)} style={cursorPointer}>
-            <T v="caption" color={c.muted} style={{ minWidth: 38, textAlign: "center" }}>
-              {Math.round(zoom * 100)}%
-            </T>
-          </Pressable>
-          <IconButton name="add-outline" label="확대" size={17} onPress={() => setZoom((z) => Math.min(2.2, +(z + 0.15).toFixed(2)))} />
+          <IconButton
+            name="pencil-outline"
+            label="필기 및 영역 AI 질문"
+            size={16}
+            active={drawBarOpen}
+            onPress={() => {
+              tap();
+              setDrawBarOpen((v) => {
+                if (v) setDrawTool("off");
+                return !v;
+              });
+            }}
+          />
+          <IconButton
+            name={singleSlide ? "albums-outline" : "swap-horizontal-outline"}
+            label={singleSlide ? "세로 스크롤로 전환" : "가로 한 장씩 보기"}
+            size={16}
+            active={singleSlide}
+            onPress={() => {
+              select();
+              setSingleSlide((v) => !v);
+              flash(!singleSlide ? "가로 한 장씩 보기" : "세로 스크롤 보기");
+            }}
+          />
+          {wide && (
+            <>
+              <IconButton name="remove-outline" label="축소" size={17} onPress={() => setZoom((z) => Math.max(0.7, +(z - 0.15).toFixed(2)))} />
+              <Pressable onPress={() => setZoom(1)} style={cursorPointer}>
+                <T v="caption" color={c.muted} style={{ minWidth: 36, textAlign: "center" }}>
+                  {Math.round(zoom * 100)}%
+                </T>
+              </Pressable>
+              <IconButton name="add-outline" label="확대" size={17} onPress={() => setZoom((z) => Math.min(2.2, +(z + 0.15).toFixed(2)))} />
+            </>
+          )}
         </>
       )}
 
@@ -706,7 +1017,7 @@ export default function Reader() {
     </View>
   );
 
-  // Ultra-clean Header (Apple Books / Readwise level minimalism on Mobile, Full Workspace Toolbar on iPad/Mac)
+  // Ultra-clean Header (Apple Books / GoodNotes minimalism on Mobile, Full Workspace Toolbar on iPad/Mac)
   const header = (!immersed || wide) && (
     <View style={[styles.header, { paddingTop: insets.top, height: headerH, borderBottomColor: c.line }]}>
       {Platform.OS === "ios" ? <BlurView intensity={60} tint={c.isDark ? "dark" : "light"} style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: c.glass }]} />}
@@ -730,6 +1041,7 @@ export default function Reader() {
             </T>
             <T v="caption" color={c.muted}>
               {page} / {pages.length}쪽
+              {matchedTranscript ? ` · 시험 유력 ${matchedTranscript.examCount}` : ""}
               {searchQuery.trim().length >= 2 ? ` · "${searchQuery.trim()}"` : ""}
             </T>
           </View>
@@ -746,6 +1058,15 @@ export default function Reader() {
             ]}
           />
           <IconButton
+            name="mic-outline"
+            label="강의 대본 · 시험 분석"
+            active={(matchedTranscript?.examCount ?? 0) > 0}
+            onPress={() => {
+              tap();
+              setTranscriptOpen(true);
+            }}
+          />
+          <IconButton
             name="search-outline"
             label="문서 내 검색"
             active={searchQuery.length >= 2}
@@ -760,7 +1081,6 @@ export default function Reader() {
         </>
       ) : (
         <>
-          {/* Mobile: Crisp centered mode switcher + single utility menu button (no 7-icon clutter!) */}
           <View style={{ flex: 1, alignItems: "center" }}>
             <Segmented<View_>
               value={view}
@@ -781,7 +1101,7 @@ export default function Reader() {
     </View>
   );
 
-  // Mobile Tools Action Sheet Modal (keeps header ultra-clean!)
+  // Mobile Tools Action Sheet Modal (includes Lecture Transcript & Drawing/Snip!)
   const mobileToolsModal = !wide && (
     <Modal visible={toolsOpen} transparent animationType="fade" onRequestClose={() => setToolsOpen(false)}>
       <Pressable style={[styles.modalBg, { backgroundColor: c.scrim }]} onPress={() => setToolsOpen(false)}>
@@ -799,36 +1119,40 @@ export default function Reader() {
           </View>
           <View style={styles.toolsGrid}>
             <ToolTile
+              icon="mic-outline"
+              label={matchedTranscript ? `대본·시험 (${matchedTranscript.examCount})` : "강의 대본"}
+              active={!!matchedTranscript}
+              onPress={() => {
+                setToolsOpen(false);
+                setTranscriptOpen(true);
+              }}
+            />
+            <ToolTile
+              icon="scan-outline"
+              label="필기·영역질문"
+              active={drawBarOpen}
+              onPress={() => {
+                setToolsOpen(false);
+                setView("original");
+                setDrawBarOpen(true);
+                setDrawTool("snip");
+              }}
+            />
+            <ToolTile
+              icon="grid-outline"
+              label="썸네일 바"
+              active={filmstripOpen}
+              onPress={() => {
+                setToolsOpen(false);
+                setFilmstripOpen((v) => !v);
+              }}
+            />
+            <ToolTile
               icon="list-outline"
-              label="목차·지도"
+              label="목차·검색"
               onPress={() => {
                 setToolsOpen(false);
                 setOutlineModal({ open: true, tab: "toc" });
-              }}
-            />
-            <ToolTile
-              icon="search-outline"
-              label="문서 검색"
-              onPress={() => {
-                setToolsOpen(false);
-                setOutlineModal({ open: true, tab: "search" });
-              }}
-            />
-            <ToolTile
-              icon={isBookmarked ? "bookmark" : "bookmark-outline"}
-              label={isBookmarked ? "북마크 해제" : "북마크"}
-              active={isBookmarked}
-              onPress={() => {
-                setToolsOpen(false);
-                handleToggleBookmark(page);
-              }}
-            />
-            <ToolTile
-              icon="text-outline"
-              label="화면·글꼴 Aa"
-              onPress={() => {
-                setToolsOpen(false);
-                setAppearanceOpen(true);
               }}
             />
             <ToolTile
@@ -840,17 +1164,45 @@ export default function Reader() {
               }}
             />
             <ToolTile
-              icon="create-outline"
-              label="백지복습"
+              icon="text-outline"
+              label="화면·글꼴 Aa"
               onPress={() => {
                 setToolsOpen(false);
-                router.push({ pathname: "/review/[id]", params: { id: doc.id } });
+                setAppearanceOpen(true);
               }}
             />
           </View>
         </Pressable>
       </Pressable>
     </Modal>
+  );
+
+  const transcriptModalNode = (
+    <TranscriptModal
+      visible={transcriptOpen}
+      docId={doc.id}
+      lang={lang}
+      matched={matchedTranscript}
+      rawText={storedTranscript?.rawText ?? ""}
+      onSave={(fn, txt) => {
+        const saved = saveTranscript(doc.id, fn, txt);
+        setStoredTranscript(saved);
+        flash("강의 대본을 슬라이드와 자동 매칭했어요");
+      }}
+      onClear={() => {
+        clearTranscript(doc.id);
+        setStoredTranscript(null);
+        flash("연결된 강의 대본을 비웠어요");
+      }}
+      onRestoreDemo={() => {
+        const restoredDemo = restoreDemoTranscript(doc.id);
+        setStoredTranscript(restoredDemo);
+        flash("예시 강의 대본을 복원했어요");
+      }}
+      onJumpSlide={goTo}
+      onSaveCard={handleSaveCueCard}
+      onClose={() => setTranscriptOpen(false)}
+    />
   );
 
   const outlinePanelNode = (
@@ -901,6 +1253,8 @@ export default function Reader() {
         <View style={{ flex: 1, minHeight: 0 }}>
           {view === "original" ? original : bilingual}
           {header}
+          {drawToolbar}
+          {filmstrip}
           {navPill}
         </View>
 
@@ -959,6 +1313,7 @@ export default function Reader() {
 
         {outlineDrawerModal}
         {appearanceModalNode}
+        {transcriptModalNode}
         <ToastBanner message={toast} />
       </View>
     );
@@ -969,6 +1324,8 @@ export default function Reader() {
     <View style={{ flex: 1, minHeight: 0, backgroundColor: c.bg }}>
       {view === "original" ? original : bilingual}
       {header}
+      {drawToolbar}
+      {filmstrip}
       {navPill}
       <BottomSheet ref={sheet} peek={PEEK} header={sheetHeader} onSnap={setSnap}>
         <ScrollView
@@ -1004,6 +1361,7 @@ export default function Reader() {
       {mobileToolsModal}
       {outlineDrawerModal}
       {appearanceModalNode}
+      {transcriptModalNode}
       <ToastBanner message={toast} />
     </View>
   );
@@ -1043,9 +1401,40 @@ const styles = StyleSheet.create({
   sheetRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   pageTag: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill },
   navPill: { position: "absolute", alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 2, paddingHorizontal: 6, paddingVertical: 4, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, zIndex: 8 },
-  pageJumpBtn: { paddingHorizontal: 8, paddingVertical: 6 },
+  pageJumpBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 6 },
   vSep: { width: 1, height: 18, marginHorizontal: 4 },
   openTutorBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, height: 30, borderRadius: radius.pill, marginRight: 2 },
+  drawBar: {
+    position: "absolute",
+    left: space.md,
+    right: space.md,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    zIndex: 11,
+    overflow: "hidden",
+    maxWidth: 680,
+    alignSelf: "center",
+  },
+  drawBarInner: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8, paddingVertical: 6 },
+  drawChip: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill },
+  swatchRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4 },
+  swatch: { width: 20, height: 20, borderRadius: 10 },
+  snipHint: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 6 },
+  singleSlideArrows: { flexDirection: "row", alignItems: "center", gap: space.md, marginTop: space.xs },
+  filmstrip: {
+    position: "absolute",
+    left: space.md,
+    right: space.md,
+    maxWidth: 580,
+    alignSelf: "center",
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 8,
+    zIndex: 11,
+  },
+  thumbItem: { borderRadius: 6, overflow: "hidden", backgroundColor: "#FFF", position: "relative" },
+  thumbNo: { position: "absolute", left: 4, bottom: 4, backgroundColor: "rgba(15,17,24,0.72)", paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4 },
+  thumbExamDot: { position: "absolute", top: 4, right: 4, width: 8, height: 8, borderRadius: 4, backgroundColor: "#F43F5E", borderWidth: 1.5, borderColor: "#FFF" },
   modalBg: { flex: 1, alignItems: "center", justifyContent: "center", padding: space.xl },
   toolsCard: { width: "100%", maxWidth: 360, borderRadius: radius.xl, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
   toolsHead: { flexDirection: "row", alignItems: "center", gap: space.sm },

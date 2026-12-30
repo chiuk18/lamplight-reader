@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { paragraphs } from "../../supabase/functions/_shared/explanation.ts";
 import type { DocKind, Highlight, Lang, PageExplanation, Term } from "../../supabase/functions/_shared/types.ts";
+import type { TranscriptCue } from "../lib/transcript";
+import { buildBriefingScript, isTtsSupported, speakText, stopSpeaking } from "../lib/tts";
 import { elevation, font, HL, radius, space, useColors } from "../theme";
 import { MarkdownText } from "./MarkdownText";
 import { Button, Chip, cursorPointer, Icon, Segmented, Skeleton, T } from "./ui";
@@ -59,32 +61,40 @@ type PanelTab = "guide" | "quotes" | "terms";
 
 /**
  * Editorial, high-readability Tutor Explanation Panel.
- * Optimized for BOTH university lecture slides (Visual Guide + Hidden Logic + Formula Steps + Exam Point)
+ * Optimized for BOTH university lecture slides (Audio Briefing + Professor Transcript Exam Signals + Visual Guide + Hidden Logic + Formula Steps + Exam Point)
  * and academic papers (Numbered points + Analogy + Context + Quotes + Terms).
  */
 export function ExplanationBody({
   lang,
+  pageNo = 1,
   docKind = "paper",
   data,
+  transcriptCues = [],
   error,
   onRetry,
   active,
   onPressHighlight,
   onAsk,
   onJump,
+  onOpenTranscript,
+  onSaveCueCard,
   onSaveHighlightCard,
   onSaveTermCard,
   pageCount,
 }: {
   lang: Lang;
+  pageNo?: number;
   docKind?: DocKind;
   data: PageExplanation | null;
+  transcriptCues?: TranscriptCue[];
   error: boolean;
   onRetry: () => void;
   active: number | null;
   onPressHighlight: (i: number) => void;
   onAsk: () => void;
   onJump: (page: number) => void;
+  onOpenTranscript?: () => void;
+  onSaveCueCard?: (cue: TranscriptCue) => void;
   onSaveHighlightCard?: (h: Highlight) => void;
   onSaveTermCard?: (t: Term) => void;
   pageCount: number;
@@ -92,6 +102,35 @@ export function ExplanationBody({
   const c = useColors();
   const l = PANEL_TEXT[lang];
   const [tab, setTab] = useState<PanelTab>("guide");
+  const [speaking, setSpeaking] = useState(false);
+  const [rate, setRate] = useState<1 | 1.25 | 1.5>(1.0);
+
+  useEffect(() => {
+    stopSpeaking();
+    setSpeaking(false);
+    return () => stopSpeaking();
+  }, [pageNo, lang]);
+
+  function toggleAudio() {
+    if (speaking) {
+      stopSpeaking();
+      setSpeaking(false);
+      return;
+    }
+    const script = buildBriefingScript(pageNo, lang, data, transcriptCues, docKind === "slide");
+    if (!script) return;
+    const ok = speakText(script, lang, rate, () => setSpeaking(false));
+    if (ok) setSpeaking(true);
+  }
+
+  function cycleRate() {
+    const next: 1 | 1.25 | 1.5 = rate === 1 ? 1.25 : rate === 1.25 ? 1.5 : 1;
+    setRate(next);
+    if (speaking) {
+      const script = buildBriefingScript(pageNo, lang, data, transcriptCues, docKind === "slide");
+      if (script) speakText(script, lang, next, () => setSpeaking(false));
+    }
+  }
 
   if (!data) {
     return (
@@ -136,8 +175,52 @@ export function ExplanationBody({
   const examBorder = c.isDark ? "#7F1D1D" : "#FECDD3";
   const examInk = c.isDark ? "#FDA4AF" : "#BE123C";
 
+  const keyCueBg = c.isDark ? "#241D0E" : "#FFFBEB";
+  const keyCueBorder = c.isDark ? "#78350F" : "#FDE68A";
+  const keyCueInk = c.isDark ? "#FCD34D" : "#B45309";
+
+  const importantCues = transcriptCues.filter((x) => x.level === "exam" || x.level === "key");
+
   return (
     <View style={styles.wrap}>
+      {/* Compact Audio Briefing Bar + Transcript Quick Entry */}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        {isTtsSupported() && (
+          <View style={[styles.audioBar, { backgroundColor: speaking ? c.brandSoft : c.surface2, borderColor: speaking ? c.brandBorder : c.line }]}>
+            <Pressable onPress={toggleAudio} style={[{ flexDirection: "row", alignItems: "center", gap: 6 }, cursorPointer]}>
+              <Icon name={speaking ? "stop-circle" : "headset-outline"} size={15} color={speaking ? c.brandInk : c.ink} />
+              <T v="caption" color={speaking ? c.brandInk : c.ink} style={{ fontFamily: font.semibold }}>
+                {speaking ? "재생 중지" : lang === "ko" ? "음성 요약 듣기" : "Listen"}
+              </T>
+            </Pressable>
+            <Pressable onPress={cycleRate} hitSlop={6} style={[styles.rateChip, cursorPointer, { backgroundColor: c.surface }]}>
+              <T v="caption" color={c.muted} style={{ fontSize: 11 }}>
+                {rate}×
+              </T>
+            </Pressable>
+          </View>
+        )}
+        {onOpenTranscript && (
+          <Pressable
+            onPress={onOpenTranscript}
+            style={({ pressed }) => [
+              styles.audioBar,
+              cursorPointer,
+              {
+                backgroundColor: importantCues.some((x) => x.level === "exam") ? examBg : c.surface2,
+                borderColor: importantCues.some((x) => x.level === "exam") ? examBorder : c.line,
+                opacity: pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <Icon name="mic-outline" size={14} color={importantCues.some((x) => x.level === "exam") ? examInk : c.ink} />
+            <T v="caption" color={importantCues.some((x) => x.level === "exam") ? examInk : c.ink} style={{ fontFamily: font.semibold }}>
+              {transcriptCues.length > 0 ? `대본 분석 (${transcriptCues.length})` : "강의 대본 연결"}
+            </T>
+          </Pressable>
+        )}
+      </View>
+
       {/* Clean Sub-Tab Switcher for Zero Wall-of-Text */}
       <Segmented<PanelTab>
         fullWidth
@@ -152,6 +235,51 @@ export function ExplanationBody({
 
       {tab === "guide" && (
         <View style={{ gap: space.md }}>
+          {/* Professor Lecture Transcript Matched Signals (🔴 Exam-Likely vs 🟠 Key Emphasis) */}
+          {importantCues.map((cue) => {
+            const isExam = cue.level === "exam";
+            const bg = isExam ? examBg : keyCueBg;
+            const border = isExam ? examBorder : keyCueBorder;
+            const ink = isExam ? examInk : keyCueInk;
+            return (
+              <View key={cue.id} style={[styles.calloutCard, { backgroundColor: bg, borderColor: border, borderWidth: isExam ? 1.5 : 1 }]}>
+                <View style={styles.rowBetween}>
+                  <View style={styles.secHead}>
+                    <Icon name={isExam ? "flame" : "mic"} size={15} color={ink} />
+                    <T v="caption" color={ink} style={{ fontFamily: font.bold }}>
+                      {isExam ? "강의 대본 · 시험 출제 유력" : "강의 대본 · 교수님 강조 핵심"}
+                    </T>
+                  </View>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    {!!cue.timestamp && (
+                      <T v="caption" color={ink} style={{ fontSize: 11 }}>
+                        {cue.timestamp}
+                      </T>
+                    )}
+                    {onSaveCueCard && (
+                      <Pressable
+                        onPress={() => onSaveCueCard(cue)}
+                        hitSlop={6}
+                        style={[styles.miniChip, cursorPointer, { backgroundColor: c.surface }]}
+                      >
+                        <Icon name="albums-outline" size={11} color={c.brandInk} />
+                        <T v="caption" color={c.brandInk} style={{ fontSize: 11 }}>
+                          + 카드
+                        </T>
+                      </Pressable>
+                    )}
+                  </View>
+                </View>
+                <T v="caption" color={ink} style={{ fontFamily: font.semibold }}>
+                  {cue.reason}
+                </T>
+                <T v="small" color={c.ink} style={{ lineHeight: 22 }} selectable>
+                  “{cue.quote}”
+                </T>
+              </View>
+            );
+          })}
+
           {/* Visual / Chart / Diagram Breakdown Card (Top priority for lecture slides!) */}
           {!!data.visualGuide && (
             <View style={[styles.calloutCard, { backgroundColor: visualBg, borderColor: visualBorder }]}>
@@ -393,5 +521,7 @@ const styles = StyleSheet.create({
   termBadge: { borderRadius: radius.sm, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10, paddingVertical: 4, alignSelf: "flex-start" },
   rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   miniChip: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, paddingVertical: 4, borderRadius: radius.pill },
+  audioBar: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 11, paddingVertical: 6, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },
+  rateChip: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.pill },
   pageChip: { flexDirection: "row", alignItems: "center", gap: 4, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.pill, paddingHorizontal: 11, paddingVertical: 6 },
 });

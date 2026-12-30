@@ -108,3 +108,50 @@ export function getStudyStreak(now = new Date()): number {
   }
   return streak;
 }
+
+// ---------- Direct PDF / Slide Vector Ink Strokes (Highlighter & Pen) ----------
+export type InkTool = "highlighter" | "pen";
+
+export interface InkStroke {
+  id: string;
+  tool: InkTool;
+  color: string;
+  /** Normalized width relative to page width (e.g. 0.004 for pen, 0.022 for highlighter) */
+  width: number;
+  /** Normalized 0..1 coordinates so strokes scale perfectly across zoom and devices */
+  points: Array<{ x: number; y: number }>;
+}
+
+const INK_KEY = (docId: string) => `lamplight.ink.v1.${docId}`;
+
+export function getAllStrokes(docId: string): Record<number, InkStroke[]> {
+  return readJSON<Record<number, InkStroke[]>>(INK_KEY(docId), {});
+}
+
+export function getPageStrokes(docId: string, pageNo: number): InkStroke[] {
+  return getAllStrokes(docId)[pageNo] ?? [];
+}
+
+export function addPageStroke(docId: string, pageNo: number, stroke: InkStroke): Record<number, InkStroke[]> {
+  const all = getAllStrokes(docId);
+  const next = { ...all, [pageNo]: [...(all[pageNo] ?? []), stroke] };
+  writeJSON(INK_KEY(docId), next);
+  return next;
+}
+
+export function undoPageStroke(docId: string, pageNo: number): Record<number, InkStroke[]> {
+  const all = getAllStrokes(docId);
+  const cur = all[pageNo] ?? [];
+  if (!cur.length) return all;
+  const next = { ...all, [pageNo]: cur.slice(0, -1) };
+  writeJSON(INK_KEY(docId), next);
+  return next;
+}
+
+export function clearPageStrokes(docId: string, pageNo: number): Record<number, InkStroke[]> {
+  const all = getAllStrokes(docId);
+  const next = { ...all, [pageNo]: [] };
+  writeJSON(INK_KEY(docId), next);
+  return next;
+}
+
