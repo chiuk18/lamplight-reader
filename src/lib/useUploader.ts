@@ -225,8 +225,8 @@ export function useUploader(backend: Backend | null, onDone: (id: string) => voi
       if (!j.docId) return;
       const docId = j.docId;
       if (m.type === "text") {
-        const plainLen = joinItems(m.items).text.trim().length;
-        if (plainLen < IMAGE_TEXT_THRESHOLD) j.sparsePages.add(m.pageNo);
+        const plainText = joinItems(m.items).text.trim();
+        if (m.width > m.height * 1.05 || plainText.length < IMAGE_TEXT_THRESHOLD) j.sparsePages.add(m.pageNo);
         enqueue(async () => {
           await b.uploadPageText!(docId, { pageNo: m.pageNo, width: m.width, height: m.height, items: m.items });
           j.texts++;

@@ -15,7 +15,7 @@ import { useApp } from "../lib/store";
 import { useUploader, type UploadState } from "../lib/useUploader";
 import { elevation, font, radius, space, useColors } from "../theme";
 
-type FilterKind = "all" | "reading" | "done";
+type FilterKind = "all" | "slide" | "paper" | "reading" | "done";
 
 function stepText(s: UploadState): { line: string; value: number } {
   switch (s.step) {
@@ -221,12 +221,14 @@ export default function Library() {
     if (!docs) return [];
     const q = query.trim().toLowerCase();
     let list = docs.filter((d) => !q || d.title.toLowerCase().includes(q));
-    if (filter === "reading") list = list.filter((d) => getProgress(d.id) < d.pageCount);
+    if (filter === "slide") list = list.filter((d) => d.docKind === "slide");
+    else if (filter === "paper") list = list.filter((d) => d.docKind !== "slide");
+    else if (filter === "reading") list = list.filter((d) => getProgress(d.id) < d.pageCount);
     else if (filter === "done") list = list.filter((d) => getProgress(d.id) >= d.pageCount && d.pageCount > 0);
     return [...list].sort((a, b) => (lastRead[b.id] ?? b.createdAt).localeCompare(lastRead[a.id] ?? a.createdAt));
   }, [docs, query, filter, lastRead]);
 
-  const showToolbar = (docs?.length ?? 0) > 1 || showSearch;
+  const showToolbar = showSearch || (docs?.length ?? 0) >= 4;
 
   const header = (
     <View style={{ gap: space.md, marginBottom: space.sm }}>
@@ -372,6 +374,8 @@ export default function Library() {
               {(
                 [
                   ["all", lang === "ko" ? "전체" : "All"],
+                  ["slide", lang === "ko" ? "강의 슬라이드" : "Slides"],
+                  ["paper", lang === "ko" ? "논문" : "Papers"],
                   ["reading", lang === "ko" ? "읽는 중" : "Reading"],
                   ["done", lang === "ko" ? "완독" : "Done"],
                 ] as const
@@ -509,12 +513,27 @@ export default function Library() {
                 elevation(c, 2),
               ]}
             >
-              {/* Crisp Paper Cover */}
-              <View style={[styles.cover, { backgroundColor: c.surface2, borderColor: c.lineStrong }, elevation(c, 1)]}>
+              {/* Crisp Paper / Slide Cover */}
+              <View
+                style={[
+                  styles.cover,
+                  {
+                    backgroundColor: item.docKind === "slide" ? "#FFFFFF" : c.surface2,
+                    borderColor: c.lineStrong,
+                  },
+                  elevation(c, 1),
+                ]}
+              >
                 {item.thumb ? (
-                  <Image source={item.thumb} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition="top" transition={180} />
+                  <Image
+                    source={item.thumb}
+                    style={StyleSheet.absoluteFill}
+                    contentFit={item.docKind === "slide" ? "contain" : "cover"}
+                    contentPosition={item.docKind === "slide" ? "center" : "top"}
+                    transition={180}
+                  />
                 ) : (
-                  <Icon name="document-text-outline" size={26} color={c.muted} />
+                  <Icon name={item.docKind === "slide" ? "easel-outline" : "document-text-outline"} size={26} color={c.muted} />
                 )}
               </View>
 
@@ -542,9 +561,15 @@ export default function Library() {
                     </Pressable>
                   </View>
 
-                  <View style={[styles.row, { gap: 8, flexWrap: "wrap" }]}>
+                  <View style={[styles.row, { gap: 6, flexWrap: "wrap" }]}>
+                    <Chip
+                      text={item.docKind === "slide" ? "강의 슬라이드" : "논문·리포트"}
+                      color={item.docKind === "slide" ? (c.isDark ? "#A5B4FC" : "#4338CA") : c.brandInk}
+                      bg={item.docKind === "slide" ? (c.isDark ? "#1E1B4B" : "#EEF2FF") : c.brandSoft}
+                    />
                     <T v="caption" color={c.muted}>
-                      {item.demo ? "예시 논문" : relativeDate(item.createdAt)} · {item.pageCount}쪽 · {pct}%
+                      {!item.demo ? `${relativeDate(item.createdAt)} · ` : ""}
+                      {item.pageCount}쪽 · {pct}%
                     </T>
                     {finished && <Chip text="완독" color={c.good} bg={c.goodSoft} />}
                     {item.status !== "ready" && (
@@ -559,7 +584,7 @@ export default function Library() {
 
                 <ProgressBar value={frac} color={finished ? c.good : c.brand} track={c.surface2} height={4} />
 
-                {/* Clean 3-Action Bar: 원문 읽기 / 전체 번역·해설 / 백지복습 */}
+                {/* Clean 3-Action Bar: 번역·해설 / 원문 / 복습 */}
                 {item.status === "ready" && (
                   <View style={styles.actionRow}>
                     <Pressable
@@ -569,9 +594,9 @@ export default function Library() {
                       }}
                       style={({ pressed }) => [styles.primaryPill, cursorPointer, { backgroundColor: c.brand, opacity: pressed ? 0.85 : 1 }]}
                     >
-                      <Icon name="language-outline" size={14} color="#1A1200" />
+                      <Icon name={item.docKind === "slide" ? "easel-outline" : "language-outline"} size={14} color="#1A1200" />
                       <T v="caption" color="#1A1200" style={{ fontFamily: font.semibold }}>
-                        번역·해설
+                        {item.docKind === "slide" ? "그림·행간 풀이" : "번역·해설"}
                       </T>
                     </Pressable>
                     <Pressable
@@ -583,7 +608,7 @@ export default function Library() {
                     >
                       <Icon name="document-outline" size={13} color={c.ink} />
                       <T v="caption" color={c.ink}>
-                        원문 PDF
+                        원문
                       </T>
                     </Pressable>
                     <Pressable

@@ -27,7 +27,8 @@ import { getProgress, setProgress } from "../../lib/progress";
 import { useApp } from "../../lib/store";
 import { paragraphsOf } from "../../../supabase/functions/_shared/paragraphs.ts";
 import { findPhrase } from "../../../supabase/functions/_shared/highlights.ts";
-import type { DocMap, Highlight, Lang, PageExplanation, PageTranslation, Term } from "../../../supabase/functions/_shared/types.ts";
+import { detectDocKind } from "../../../supabase/functions/_shared/prompts.ts";
+import type { DocKind, DocMap, Highlight, Lang, PageExplanation, PageTranslation, Term } from "../../../supabase/functions/_shared/types.ts";
 import { elevation, font, radius, space, useColors } from "../../theme";
 
 type Entry = { data: PageExplanation | null; loading: boolean; error: boolean };
@@ -86,6 +87,8 @@ export default function Reader() {
   const ultraWide = width >= 1180;
   const showLeftRail = ultraWide && prefs.showOutline;
 
+  const docKind: DocKind = useMemo(() => doc?.docKind ?? detectDocKind(pages), [doc?.docKind, pages]);
+
   const flash = useCallback((msg: string) => {
     setToast(msg);
     setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2000);
@@ -99,7 +102,7 @@ export default function Reader() {
     return Math.max(360, width - leftW - rightW);
   }, [wide, width, showLeftRail]);
 
-  const basePageWidth = wide ? Math.min(centerAvailW - space.xl * 2, 740) : width - space.md * 2;
+  const basePageWidth = wide ? Math.min(centerAvailW - space.xl * 2, docKind === "slide" ? 860 : 740) : width - space.md * 2;
   const pageWidth = Math.round(basePageWidth * zoom);
 
   const paras = useMemo(() => pages.map((p) => paragraphsOf(p.items)), [pages]);
@@ -193,15 +196,16 @@ export default function Reader() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, lang, pages.length]);
 
-  // Auto-load full bilingual translations for all visible/nearby pages in Bilingual mode!
+  // Auto-load full bilingual translations (and slide visual explanations) for visible/nearby pages in Bilingual mode!
   useEffect(() => {
     if (view !== "bilingual" || !pages.length || !id) return;
     const targets = backend?.kind === "demo" ? pages.map((p) => p.pageNo) : [page, page + 1, page - 1].filter((n) => n >= 1 && n <= pages.length);
     for (const n of targets) {
       if (!transCache[key(n, lang)]?.data) loadTranslation(n, lang);
+      if (docKind === "slide" && !cache[key(n, lang)]?.data) load(n, lang, true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, page, lang, pages.length]);
+  }, [view, page, lang, pages.length, docKind]);
 
   // On mobile: in Bilingual mode, tuck bottom sheet away so full screen is dedicated to crisp translation reading!
   useEffect(() => {
@@ -420,6 +424,7 @@ export default function Reader() {
   const body = (
     <ExplanationBody
       lang={lang}
+      docKind={docKind}
       data={entry.data}
       error={entry.error}
       onRetry={() => load(page, lang, true)}
@@ -588,9 +593,14 @@ export default function Reader() {
       ListFooterComponent={<View style={{ paddingHorizontal: space.lg }}>{reviewCard}</View>}
       renderItem={({ item }) => {
         const te = transCache[key(item.pageNo, lang)];
+        const ex = cache[key(item.pageNo, lang)]?.data ?? null;
         return (
           <BilingualPage
             pageNo={item.pageNo}
+            docKind={docKind}
+            image={item.image}
+            aspectRatio={item.height ? item.width / item.height : 1.333}
+            explanation={ex}
             paras={paras[item.pageNo - 1]}
             translation={te?.data ?? null}
             loading={te?.loading ?? false}
@@ -603,6 +613,11 @@ export default function Reader() {
             bookmarked={bookmarks.includes(item.pageNo)}
             searchQuery={searchQuery}
             highlightIndex={sel?.page === item.pageNo ? sel.i : null}
+            onOpenOriginal={() => {
+              select();
+              setPage(item.pageNo);
+              setView("original");
+            }}
             onAsk={(i) => openAsk(paras[item.pageNo - 1][i].text)}
             onSaveCard={(_i, orig, trText) => {
               saveCard(orig.slice(0, 180) + (orig.length > 180 ? "…" : ""), trText || `${item.pageNo}쪽 핵심 문단`, item.pageNo, orig.slice(0, 200));
@@ -898,7 +913,7 @@ export default function Reader() {
                 setSideTab(t);
               }}
               options={[
-                { key: "tutor", label: lang === "ko" ? "페이지 해설" : "Tutor", icon: "sparkles-outline" },
+                { key: "tutor", label: lang === "ko" ? (docKind === "slide" ? "슬라이드 해설" : "페이지 해설") : "Tutor", icon: "sparkles-outline" },
                 { key: "chat", label: lang === "ko" ? "AI 질문" : "Ask AI", icon: "chatbubbles-outline" },
               ]}
             />
@@ -929,6 +944,7 @@ export default function Reader() {
                 embedded
                 backend={backend}
                 docId={doc.id}
+                docKind={docKind}
                 page={page}
                 pageCount={pages.length}
                 lang={lang}
@@ -972,6 +988,7 @@ export default function Reader() {
           onClose={() => setChat({ open: false })}
           backend={backend}
           docId={doc.id}
+          docKind={docKind}
           page={page}
           pageCount={pages.length}
           lang={lang}

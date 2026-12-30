@@ -1,10 +1,12 @@
+import { Image } from "expo-image";
 import { memo, useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { findPhrase } from "../../supabase/functions/_shared/highlights.ts";
 import type { Paragraph } from "../../supabase/functions/_shared/paragraphs.ts";
-import type { Highlight, Lang, PageTranslation } from "../../supabase/functions/_shared/types.ts";
+import type { DocKind, Highlight, Lang, PageExplanation, PageTranslation } from "../../supabase/functions/_shared/types.ts";
 import type { ReaderPrefs } from "../lib/readerPrefs";
 import { elevation, font, HL, radius, space, useColors } from "../theme";
+import { MarkdownText } from "./MarkdownText";
 import { cursorPointer, Icon, Skeleton, T } from "./ui";
 
 export type BilingualDisplay = "both" | "ko" | "en";
@@ -72,12 +74,16 @@ function MarkedEnglish({
 }
 
 /**
- * Full-paper paragraph-by-paragraph bilingual translation + tutor commentary view.
- * - Wide (iPad/Mac): clean 2-column side-by-side English ↔ Korean + full-width tutor insight box.
- * - Compact (Phone): crisp stacked editorial cards with generous Korean typography.
+ * Full-document bilingual translation + visual tutor view.
+ * - Lecture Slides: renders the crisp Slide Visual Canvas first + Visual Guide + Hidden Logic + Formula Steps + Exam Point, followed by bullet-by-bullet bilingual translation.
+ * - Academic Papers: clean continuous paragraph-by-paragraph bilingual editorial cards (2-column on iPad/Mac, stacked on Mobile).
  */
 export const BilingualPage = memo(function BilingualPage({
   pageNo,
+  docKind = "paper",
+  image,
+  aspectRatio = 1.333,
+  explanation,
   paras,
   translation,
   loading,
@@ -89,6 +95,7 @@ export const BilingualPage = memo(function BilingualPage({
   sideBySide,
   bookmarked,
   searchQuery,
+  onOpenOriginal,
   onAsk,
   onSaveCard,
   onAddNote,
@@ -96,6 +103,10 @@ export const BilingualPage = memo(function BilingualPage({
   highlightIndex,
 }: {
   pageNo: number;
+  docKind?: DocKind;
+  image?: number | { uri: string };
+  aspectRatio?: number;
+  explanation?: PageExplanation | null;
   paras: Paragraph[];
   translation: PageTranslation | null;
   loading: boolean;
@@ -107,6 +118,7 @@ export const BilingualPage = memo(function BilingualPage({
   sideBySide: boolean;
   bookmarked?: boolean;
   searchQuery?: string;
+  onOpenOriginal?: () => void;
   onAsk: (i: number) => void;
   onSaveCard: (i: number, original: string, translated: string) => void;
   onAddNote: (i: number, original: string) => void;
@@ -116,26 +128,126 @@ export const BilingualPage = memo(function BilingualPage({
   const c = useColors();
   const koSize = prefs.fontSize;
   const koLine = Math.round(prefs.fontSize * Math.max(1.68, prefs.lineScale));
-  const koFamily = prefs.fontFamily === "serif" ? font.regular : font.regular;
+  const koFamily = font.regular;
+  const isSlide = docKind === "slide";
+
+  const visualBg = c.isDark ? "#0D2420" : "#ECFDF5";
+  const visualBorder = c.isDark ? "#134E4A" : "#A7F3D0";
+  const visualInk = c.isDark ? "#34D399" : "#047857";
+
+  const logicBg = c.isDark ? "#181832" : "#EEF2FF";
+  const logicBorder = c.isDark ? "#312E81" : "#C7D2FE";
+  const logicInk = c.isDark ? "#A5B4FC" : "#4338CA";
+
+  const formulaBg = c.isDark ? "#0E2030" : "#F0F9FF";
+  const formulaBorder = c.isDark ? "#0C4A6E" : "#BAE6FD";
+  const formulaInk = c.isDark ? "#38BDF8" : "#0369A1";
+
+  const examBg = c.isDark ? "#2A151B" : "#FFF1F2";
+  const examBorder = c.isDark ? "#7F1D1D" : "#FECDD3";
+  const examInk = c.isDark ? "#FDA4AF" : "#BE123C";
 
   return (
     <View style={styles.page}>
-      {/* Editorial Page Marker */}
+      {/* Editorial Page / Slide Marker */}
       <View style={styles.pageDivider}>
         <View style={[styles.rule, { backgroundColor: c.line }]} />
         <View style={[styles.pagePill, { backgroundColor: c.surface2, borderColor: c.line }]}>
           {bookmarked && <Icon name="bookmark" size={11} color={c.brand} />}
+          <Icon name={isSlide ? "easel-outline" : "document-text-outline"} size={11} color={c.muted} />
           <T v="caption" color={c.muted}>
-            {lang === "ko" ? `PAGE ${pageNo}` : `PAGE ${pageNo}`}
+            {isSlide ? `SLIDE ${pageNo}` : `PAGE ${pageNo}`}
           </T>
         </View>
         <View style={[styles.rule, { backgroundColor: c.line }]} />
       </View>
 
-      {paras.length === 0 && (
+      {/* Slide Visual Card + Diagram/Inference Breakdown (Shown inline so graphs & explanations stay together!) */}
+      {isSlide && !!image && (
+        <View style={[styles.slideVisualCard, { backgroundColor: c.surface, borderColor: c.line }, elevation(c, 1)]}>
+          <Pressable onPress={onOpenOriginal} style={[styles.slideImgFrame, cursorPointer, { aspectRatio: Math.max(1.1, Math.min(2.1, aspectRatio)) }]}>
+            <Image source={image} style={StyleSheet.absoluteFill} contentFit="contain" pointerEvents="none" />
+            {onOpenOriginal && (
+              <View style={[styles.zoomBadge, { backgroundColor: "rgba(11,12,16,0.72)" }]}>
+                <Icon name="expand-outline" size={12} color="#FFF" />
+                <T v="caption" color="#FFF" style={{ fontSize: 11 }}>
+                  {lang === "ko" ? "원문 확대" : "Zoom"}
+                </T>
+              </View>
+            )}
+          </Pressable>
+
+          {/* Headline Gist */}
+          {!!explanation?.gist && (
+            <View style={{ gap: 4 }}>
+              <T v="caption" color={c.brandInk} style={{ fontFamily: font.bold, letterSpacing: 0.4 }}>
+                {lang === "ko" ? "핵심 한 줄 결론" : "SLIDE TAKEAWAY"}
+              </T>
+              <T v="h2" style={{ fontSize: 16.5, lineHeight: 25 }}>
+                {explanation.gist}
+              </T>
+            </View>
+          )}
+
+          {/* Visual Guide + Omitted Logic + Formula + Exam Point */}
+          {showExplain && explanation && (
+            <View style={{ gap: space.sm }}>
+              {!!explanation.visualGuide && (
+                <View style={[styles.insightBox, { backgroundColor: visualBg, borderColor: visualBorder }]}>
+                  <View style={styles.tutorHead}>
+                    <Icon name="analytics-outline" size={14} color={visualInk} />
+                    <T v="caption" color={visualInk} style={{ fontFamily: font.bold }}>
+                      {lang === "ko" ? "그림·도표 쉽게 읽기" : "How to read this visual"}
+                    </T>
+                  </View>
+                  <MarkdownText text={explanation.visualGuide} />
+                </View>
+              )}
+
+              {!!explanation.hiddenLogic && (
+                <View style={[styles.insightBox, { backgroundColor: logicBg, borderColor: logicBorder }]}>
+                  <View style={styles.tutorHead}>
+                    <Icon name="git-network-outline" size={14} color={logicInk} />
+                    <T v="caption" color={logicInk} style={{ fontFamily: font.bold }}>
+                      {lang === "ko" ? "생략된 행간 · 유추 포인트" : "Omitted logic & intuition"}
+                    </T>
+                  </View>
+                  <MarkdownText text={explanation.hiddenLogic} />
+                </View>
+              )}
+
+              {!!explanation.formulaSteps && (
+                <View style={[styles.insightBox, { backgroundColor: formulaBg, borderColor: formulaBorder }]}>
+                  <View style={styles.tutorHead}>
+                    <Icon name="calculator-outline" size={14} color={formulaInk} />
+                    <T v="caption" color={formulaInk} style={{ fontFamily: font.bold }}>
+                      {lang === "ko" ? "수식·계산 단계별 풀이" : "Formula & calculation"}
+                    </T>
+                  </View>
+                  <MarkdownText text={explanation.formulaSteps} />
+                </View>
+              )}
+
+              {!!explanation.examPoint && (
+                <View style={[styles.insightBox, { backgroundColor: examBg, borderColor: examBorder }]}>
+                  <View style={styles.tutorHead}>
+                    <Icon name="flag-outline" size={14} color={examInk} />
+                    <T v="caption" color={examInk} style={{ fontFamily: font.bold }}>
+                      {lang === "ko" ? "시험·복습 핵심 포인트" : "Exam & review point"}
+                    </T>
+                  </View>
+                  <MarkdownText text={explanation.examPoint} />
+                </View>
+              )}
+            </View>
+          )}
+        </View>
+      )}
+
+      {paras.length === 0 && !isSlide && (
         <View style={[styles.emptyCard, { backgroundColor: c.surface, borderColor: c.line }]}>
           <T v="small" color={c.muted}>
-            {lang === "ko" ? "이 페이지는 그림·도표 위주입니다. 상단 '원문 PDF'에서 확인해 주세요." : "Mostly figures or images on this page. Switch to Original PDF."}
+            {lang === "ko" ? "이 페이지는 그림·도표 위주입니다. 상단 '원문'에서 확인해 주세요." : "Mostly figures or images on this page. Switch to Original."}
           </T>
         </View>
       )}
@@ -313,6 +425,10 @@ const styles = StyleSheet.create({
   koColWide: { flex: 1.08 },
   enBoxMobile: { borderRadius: radius.sm, borderLeftWidth: 3, paddingHorizontal: space.md, paddingVertical: 10 },
   tutorBox: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.md, gap: 6 },
+  insightBox: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.md, gap: 6 },
+  slideVisualCard: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: space.md, gap: space.md },
+  slideImgFrame: { width: "100%", borderRadius: radius.md, overflow: "hidden", backgroundColor: "#FFFFFF", borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(0,0,0,0.08)" },
+  zoomBadge: { position: "absolute", right: 10, bottom: 10, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill },
   tutorHead: { flexDirection: "row", alignItems: "center", gap: 5 },
   cardFoot: { flexDirection: "row", alignItems: "center", gap: space.md, paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth },
   footBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 2 },

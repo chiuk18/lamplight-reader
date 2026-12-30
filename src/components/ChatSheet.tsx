@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BackendError, type Backend, type ChatMessage } from "../lib/backend";
-import { CHAT_SUGGESTIONS } from "../lib/demoBackend";
-import type { Lang } from "../../supabase/functions/_shared/types.ts";
+import { CHAT_SUGGESTIONS, CHAT_SUGGESTIONS_SLIDE } from "../lib/demoBackend";
+import type { DocKind, Lang } from "../../supabase/functions/_shared/types.ts";
 import { font, radius, space, useColors } from "../theme";
 import { MarkdownText } from "./MarkdownText";
 import { Chip, cursorPointer, Icon, IconButton, noOutline, T } from "./ui";
@@ -12,20 +12,22 @@ const L = {
   ko: {
     title: "AI 튜터 질문",
     placeholder: "이 페이지에서 궁금한 점 (Enter로 전송)",
-    empty: "막힌 문장, 모르는 용어, 수식이나 실험 설계… 무엇이든 편하게 물어보세요.",
+    empty: "막힌 문장, 복잡한 그래프, 생략된 논리나 수식… 무엇이든 편하게 물어보세요.",
     limit: "오늘 질문을 다 썼어요. Pro로 업그레이드하거나 내일 다시 쓸 수 있어요.",
     fail: "답을 받지 못했어요. 잠시 뒤 다시 보내 주세요.",
     page: (n: number) => `${n}쪽 기준`,
+    slide: (n: number) => `슬라이드 ${n}`,
     clear: "대화 비우기",
     saveCard: "카드로 저장",
   },
   en: {
     title: "Ask AI Tutor",
     placeholder: "Ask about this page",
-    empty: "A hard sentence, an unfamiliar term, or why a method matters… just ask.",
+    empty: "A dense graph, omitted logic, formula, or tricky sentence… just ask.",
     limit: "You've reached today's question limit. Upgrade to Pro or try again tomorrow.",
     fail: "No answer came back. Please send it again in a moment.",
     page: (n: number) => `Page ${n}`,
+    slide: (n: number) => `Slide ${n}`,
     clear: "Clear",
     saveCard: "Save card",
   },
@@ -34,6 +36,7 @@ const L = {
 export interface ChatProps {
   backend: Backend;
   docId: string;
+  docKind?: DocKind;
   page: number;
   pageCount?: number;
   lang: Lang;
@@ -49,7 +52,7 @@ export interface ChatProps {
  * Reusable Chat panel — rendered directly inside the right split-pane on iPad/Mac
  * or inside a pageSheet modal on mobile.
  */
-export function ChatContent({ backend, docId, page, pageCount, lang, quote, onClearQuote, onJumpPage, onSaveCard, embedded, onClose }: ChatProps) {
+export function ChatContent({ backend, docId, docKind = "paper", page, pageCount, lang, quote, onClearQuote, onJumpPage, onSaveCard, embedded, onClose }: ChatProps) {
   const c = useColors();
   const insets = useSafeAreaInsets();
   const l = L[lang];
@@ -103,7 +106,7 @@ export function ChatContent({ backend, docId, page, pageCount, lang, quote, onCl
     setNote("");
   }
 
-  const suggestions = (attached ? QUOTE_SUGGESTIONS : CHAT_SUGGESTIONS)[lang];
+  const suggestions = (attached ? QUOTE_SUGGESTIONS : docKind === "slide" ? CHAT_SUGGESTIONS_SLIDE : CHAT_SUGGESTIONS)[lang];
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: embedded ? c.surface : c.bg }}>

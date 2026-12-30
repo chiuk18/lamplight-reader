@@ -1,4 +1,4 @@
-import type { DocMap, Lang, PageExplanation, PageTranslation, Plan, TextItem } from "../../supabase/functions/_shared/types.ts";
+import type { DocKind, DocMap, Lang, PageExplanation, PageTranslation, Plan, TextItem } from "../../supabase/functions/_shared/types.ts";
 import type { Flashcard, RecallAnswer, RecallGrade, RecallLevel, RecallPlan, ReviewRating, SectionProgress } from "../../supabase/functions/_shared/recall.ts";
 
 export interface DocSummary {
@@ -8,6 +8,8 @@ export interface DocSummary {
   status: "uploading" | "processing" | "ready" | "error";
   createdAt: string;
   demo?: boolean;
+  /** auto-detected document type: university lecture slides vs prose academic paper */
+  docKind?: DocKind;
   /** first page image, for the library */
   thumb?: number | { uri: string };
 }

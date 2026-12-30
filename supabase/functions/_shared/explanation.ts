@@ -13,6 +13,25 @@ export const EXPLANATION_SCHEMA = {
     simple: { type: "string", description: "Easy explanation, 2-4 short paragraphs separated by a blank line." },
     context: { type: "string", description: "How this page links to the pages before and after (1-2 sentences)." },
     example: { type: "string", description: "One small everyday example that makes the idea concrete." },
+    visualGuide: {
+      type: "string",
+      description:
+        "If the page/slide has a chart, graph, diagram, table, or image, explain how to read it step-by-step (axes, curves, columns, shapes, key visual takeaway). Empty string if text-only.",
+    },
+    hiddenLogic: {
+      type: "string",
+      description:
+        "Reconstruct the unspoken reasoning, missing causal bridges, or intuitive 'why' omitted between terse lecture-slide bullets or dense claims.",
+    },
+    formulaSteps: {
+      type: "string",
+      description:
+        "If the page contains a formula, equation, or numerical calculation/table, explain each symbol and calculation step-by-step in plain words. Empty string if none.",
+    },
+    examPoint: {
+      type: "string",
+      description: "One sharp sentence on the core concept, common trap, or likely exam/review point for this page.",
+    },
     terms: {
       type: "array",
       description: "Up to 5 key terms from this page.",
@@ -64,12 +83,20 @@ export function normaliseExplanation(raw: unknown, pageText: string): PageExplan
         .filter((t) => t.term && t.meaning)
         .slice(0, 5)
     : [];
+  const visualGuide = str(r.visualGuide, 1600);
+  const hiddenLogic = str(r.hiddenLogic, 1600);
+  const formulaSteps = str(r.formulaSteps, 1600);
+  const examPoint = str(r.examPoint, 600);
   return {
     importance,
     gist,
     simple,
     context: str(r.context, 800),
     example: str(r.example, 800),
+    ...(visualGuide ? { visualGuide } : {}),
+    ...(hiddenLogic ? { hiddenLogic } : {}),
+    ...(formulaSteps ? { formulaSteps } : {}),
+    ...(examPoint ? { examPoint } : {}),
     terms,
     highlights: validateHighlights(r.highlights, pageText),
   };

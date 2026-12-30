@@ -3,6 +3,8 @@
 
 export type Lang = "ko" | "en";
 
+export type DocKind = "slide" | "paper";
+
 export type HighlightKind = "definition" | "claim" | "method" | "result" | "example";
 
 export const HIGHLIGHT_KINDS: HighlightKind[] = ["definition", "claim", "method", "result", "example"];
@@ -41,6 +43,14 @@ export interface PageExplanation {
   context: string;
   /** a small everyday example */
   example: string;
+  /** visual breakdown of any diagram, chart, graph, table, or slide figure */
+  visualGuide?: string;
+  /** unspoken reasoning & logical leaps the professor/author omitted between sparse bullets */
+  hiddenLogic?: string;
+  /** plain-language step-by-step walkthrough of formulas, symbols, or numerical calculations */
+  formulaSteps?: string;
+  /** high-yield takeaway or likely exam / review question */
+  examPoint?: string;
   terms: Term[];
   highlights: Highlight[];
 }

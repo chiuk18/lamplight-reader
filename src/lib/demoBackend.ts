@@ -4,9 +4,11 @@ import type { Backend, ChatMessage, DocSummary, PageData, PageText } from "./bac
 import { DEMO_EXPLANATIONS } from "./demo/explanations";
 import { demoRecallPlan } from "./demo/recall";
 import { demoPassage } from "./demo/passages";
+import { DEMO_SLIDES_ID, SLIDE_DOC_MAP, SLIDE_EXPLANATIONS, SLIDE_PAGES, SLIDE_PASSAGES, SLIDE_RECALL } from "./demo/slides";
 import pagesJson from "./demo/pages.json";
 import { getDemoProOverride } from "./subscription";
 import { paragraphsOf } from "../../supabase/functions/_shared/paragraphs.ts";
+import { detectDocKind } from "../../supabase/functions/_shared/prompts.ts";
 import { joinItems } from "../../supabase/functions/_shared/text.ts";
 import {
   cardsFromGrade,
@@ -30,6 +32,7 @@ const PROGRESS_KEY = "demo.recall.progress.v2";
 const DEMO_START: RecallLevel[] = [1, 2, 3, 4];
 const CARDS_KEY = "demo.recall.cards";
 const TITLE_KEY = "demo.doc.title";
+const SLIDES_TITLE_KEY = "demo.slides.title";
 const CHAT_KEY = "demo.chat.history";
 
 function readJSON<T>(key: string, fallback: T): T {
@@ -55,13 +58,29 @@ const IMAGES = [
   require("../../assets/demo/page-4.jpg"),
 ];
 
+const SLIDE_IMAGES = [
+  require("../../assets/demo/slide-1.jpg"),
+  require("../../assets/demo/slide-2.jpg"),
+  require("../../assets/demo/slide-3.jpg"),
+  require("../../assets/demo/slide-4.jpg"),
+];
+
 export const DEMO_ID = "demo-spacing";
+export { DEMO_SLIDES_ID };
 
 function demoTitle(): string {
   try {
     return localStorage.getItem(TITLE_KEY) || "Spacing Out Study Sessions";
   } catch {
     return "Spacing Out Study Sessions";
+  }
+}
+
+function demoSlidesTitle(): string {
+  try {
+    return localStorage.getItem(SLIDES_TITLE_KEY) || "Valuing Bonds & Yield Curves (재무관리 슬라이드)";
+  } catch {
+    return "Valuing Bonds & Yield Curves (재무관리 슬라이드)";
   }
 }
 
@@ -74,6 +93,20 @@ function demoDoc(): DocSummary {
     status: "ready",
     createdAt: "2026-12-21T00:00:00.000Z",
     demo: true,
+    docKind: "paper",
+  };
+}
+
+function demoSlidesDoc(): DocSummary {
+  return {
+    thumb: SLIDE_IMAGES[0],
+    id: DEMO_SLIDES_ID,
+    title: demoSlidesTitle(),
+    pageCount: SLIDE_PAGES.length,
+    status: "ready",
+    createdAt: "2026-12-29T09:00:00.000Z",
+    demo: true,
+    docKind: "slide",
   };
 }
 
@@ -84,6 +117,15 @@ export const DEMO_PAGES: PageData[] = pagesJson.map((p, i) => ({
   height: p.height,
   text: p.text,
   items: p.items as TextItem[],
+}));
+
+export const DEMO_SLIDE_PAGES: PageData[] = SLIDE_PAGES.map((p, i) => ({
+  pageNo: p.page_no,
+  image: SLIDE_IMAGES[i],
+  width: p.width,
+  height: p.height,
+  text: p.text,
+  items: p.items,
 }));
 
 export const DEMO_DOC_MAP: DocMap = {
@@ -104,6 +146,11 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const CHAT_SUGGESTIONS: Record<Lang, string[]> = {
   ko: ["이 페이지 한 줄로 요약해 줘", "예시 하나만 더 들어 줘", "제일 중요한 문장이 뭐야?"],
   en: ["Sum up this page in one line", "Give me one more example", "What is the key sentence?"],
+};
+
+export const CHAT_SUGGESTIONS_SLIDE: Record<Lang, string[]> = {
+  ko: ["이 그림·그래프 쉽게 해석해 줘", "생략된 논리·유추 과정 알려 줘", "수식·숫자 계산 단계별로 풀어 줘", "시험에 어떻게 나올까?"],
+  en: ["Explain this chart/diagram simply", "Fill in the omitted logic", "Walk through the formula & numbers", "What's the likely exam trap?"],
 };
 
 // In-memory store for locally uploaded PDFs during a demo/offline session
@@ -263,19 +310,40 @@ function buildLocalRecallPlan(doc: LocalDoc, lang: Lang): RecallPlan {
   return { title: doc.summary.title, sections };
 }
 
-function demoAnswer(page: number, lang: Lang, message: string, local?: LocalDoc): string {
+function demoAnswer(id: string, page: number, lang: Lang, message: string, local?: LocalDoc): string {
   if (local) {
     const p = local.pages.find((x) => x.pageNo === page);
     const snippet = (p?.text ?? "").replace(/\s+/g, " ").trim().slice(0, 260);
     return lang === "ko"
-      ? `**${page}쪽 원문 발췌**\n\n> ${snippet || "(텍스트 없음)"}\n\n로컬 미리보기 모드입니다. Supabase + Claude API를 연결하면 이 페이지를 바탕으로 자유로운 심화 Q&A가 동작합니다.`
-      : `**Page ${page} excerpt**\n\n> ${snippet || "(No text)"}\n\nConnect Supabase + Claude API for full interactive Q&A.`;
+      ? `**${page}쪽 원문 발췌**\n\n> ${snippet || "(이미지·도표 위주 슬라이드)"}\n\n로컬 미리보기 모드입니다. Supabase + Claude API를 연결하면 이 슬라이드 이미지와 텍스트를 Vision으로 직접 읽고 그래프 해석·생략된 논리 유추까지 실시간으로 답해 드려요.`
+      : `**Page ${page} excerpt**\n\n> ${snippet || "(Visual/diagram slide)"}\n\nConnect Supabase + Claude API for live Vision Q&A.`;
   }
-  const e = DEMO_EXPLANATIONS[page - 1]?.[lang];
+  const isSlides = id === DEMO_SLIDES_ID;
+  const e = isSlides ? SLIDE_EXPLANATIONS[page]?.[lang] : DEMO_EXPLANATIONS[page - 1]?.[lang];
   if (!e) return "";
-  const s = CHAT_SUGGESTIONS[lang];
   const q = /^(?:이 문단에 대해|About this paragraph): "([\s\S]+?)…?"\n\n/.exec(message);
-  if (q) return demoPassage(q[1], "explain", lang);
+  if (q && !isSlides) return demoPassage(q[1], "explain", lang);
+
+  if (isSlides) {
+    const ss = CHAT_SUGGESTIONS_SLIDE[lang];
+    if (message === ss[0] || /그림|그래프|표|chart|diagram|graph/i.test(message)) {
+      return `**${lang === "ko" ? `슬라이드 ${page} · 그림·도표 쉽게 읽기` : `Slide ${page} · Visual Guide`}**\n\n${e.visualGuide || e.simple}`;
+    }
+    if (message === ss[1] || /생략|논리|유추|왜|logic|why/i.test(message)) {
+      return `**${lang === "ko" ? "교수님이 생략한 행간 · 유추 포인트" : "Omitted Logic & Intuition"}**\n\n${e.hiddenLogic || e.simple}`;
+    }
+    if (message === ss[2] || /수식|계산|숫자|공식|formula|calc/i.test(message)) {
+      return `**${lang === "ko" ? "수식·계산 단계별 풀이" : "Formula & Calculation Steps"}**\n\n${e.formulaSteps || e.simple}`;
+    }
+    if (message === ss[3] || /시험|함정|exam|quiz|trap/i.test(message)) {
+      return `**${lang === "ko" ? "시험·복습 핵심 포인트" : "Exam & Review Takeaway"}**\n\n${e.examPoint || e.gist}`;
+    }
+    return lang === "ko"
+      ? `**슬라이드 ${page} 핵심 정리**\n\n- **한 줄 결론**: ${e.gist}\n- **그림 읽기**: ${e.visualGuide || e.simple}\n- **생략된 행간**: ${e.hiddenLogic || e.context}`
+      : `**Slide ${page} Tutor Breakdown**\n\n- **Gist**: ${e.gist}\n- **Visual**: ${e.visualGuide || e.simple}\n- **Omitted logic**: ${e.hiddenLogic || e.context}`;
+  }
+
+  const s = CHAT_SUGGESTIONS[lang];
   if (message === s[0]) return `**${lang === "ko" ? `${page}쪽 핵심 요약` : `Page ${page} summary`}**\n\n${e.gist}`;
   if (message === s[1]) return `**${lang === "ko" ? "추가 예시" : "Example"}**\n\n${e.example}`;
   if (message === s[2] && e.highlights[0]) return `> "${e.highlights[0].phrase}"\n\n${e.highlights[0].note}`;
@@ -291,41 +359,47 @@ export function createDemoBackend(): Backend {
       const locals = Array.from(localDocs.values())
         .map((d) => d.summary)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-      return [...locals, demoDoc()];
+      return [...locals, demoSlidesDoc(), demoDoc()];
     },
     async getDocument(id) {
       const local = localDocs.get(id);
       if (local) {
         return { doc: local.summary, pages: local.pages, docMap: local.docMap };
       }
+      if (id === DEMO_SLIDES_ID) {
+        return { doc: demoSlidesDoc(), pages: DEMO_SLIDE_PAGES, docMap: { ...SLIDE_DOC_MAP, title: demoSlidesTitle() } };
+      }
       return { doc: demoDoc(), pages: DEMO_PAGES, docMap: { ...DEMO_DOC_MAP, title: demoTitle() } };
     },
     async peekExplanation(id, page, lang) {
       const local = localDocs.get(id);
       if (local) return buildLocalExplanation(local, page, lang);
+      if (id === DEMO_SLIDES_ID) return SLIDE_EXPLANATIONS[page]?.[lang] ?? null;
       return DEMO_EXPLANATIONS[page - 1]?.[lang] ?? null;
     },
     async getExplanation(id, page, lang) {
-      await wait(140);
+      await wait(120);
       const local = localDocs.get(id);
       if (local) return buildLocalExplanation(local, page, lang);
+      if (id === DEMO_SLIDES_ID) return SLIDE_EXPLANATIONS[page]?.[lang] ?? SLIDE_EXPLANATIONS[1][lang];
       return DEMO_EXPLANATIONS[page - 1][lang];
     },
     async chatHistory(id) {
       const local = localDocs.get(id);
       if (local) return [...local.chat];
-      return readJSON<ChatMessage[]>(CHAT_KEY, []);
+      return readJSON<ChatMessage[]>(`${CHAT_KEY}.${id}`, id === DEMO_ID ? readJSON<ChatMessage[]>(CHAT_KEY, []) : []);
     },
     async chat(id, page, lang, message) {
-      await wait(320);
+      await wait(280);
       const local = localDocs.get(id);
-      const reply = demoAnswer(page, lang, message, local);
+      const reply = demoAnswer(id, page, lang, message, local);
       if (local) {
         local.chat.push({ role: "user", content: message, pageNo: page }, { role: "assistant", content: reply, pageNo: page });
       } else {
-        const history = readJSON<ChatMessage[]>(CHAT_KEY, []);
+        const k = `${CHAT_KEY}.${id}`;
+        const history = readJSON<ChatMessage[]>(k, []);
         history.push({ role: "user", content: message, pageNo: page }, { role: "assistant", content: reply, pageNo: page });
-        writeJSON(CHAT_KEY, history);
+        writeJSON(k, history);
       }
       return reply;
     },
@@ -335,7 +409,8 @@ export function createDemoBackend(): Backend {
         local.chat = [];
         return;
       }
-      writeJSON(CHAT_KEY, []);
+      writeJSON(`${CHAT_KEY}.${id}`, []);
+      if (id === DEMO_ID) writeJSON(CHAT_KEY, []);
     },
     async renameDocument(id, title) {
       const clean = title.trim().slice(0, 200);
@@ -347,17 +422,23 @@ export function createDemoBackend(): Backend {
         return;
       }
       try {
-        localStorage.setItem(TITLE_KEY, clean);
+        localStorage.setItem(id === DEMO_SLIDES_ID ? SLIDES_TITLE_KEY : TITLE_KEY, clean);
       } catch {
         // best effort
       }
     },
-    async passage(id, _page, lang, text, mode) {
-      await wait(240);
+    async passage(id, page, lang, text, mode) {
+      await wait(200);
       if (localDocs.has(id)) {
         return lang === "ko"
           ? `**선택한 문단 (${mode === "translate" ? "번역 미리보기" : "핵심 요약"})**\n\n> ${text.slice(0, 240)}${text.length > 240 ? "…" : ""}\n\nSupabase + Claude 서버를 연결하면 이 문단의 자연스러운 한국어 번역과 쉬운 풀이가 바로 생성됩니다.`
           : `**Selected passage**\n\n> ${text.slice(0, 240)}${text.length > 240 ? "…" : ""}\n\nConnect Supabase + Claude for live AI explanation.`;
+      }
+      if (id === DEMO_SLIDES_ID) {
+        const pageTr = SLIDE_PASSAGES[page]?.[lang];
+        const hit = pageTr?.items.find((x) => text.toLowerCase().includes(SLIDE_PAGES[page - 1]?.items[x.index]?.s.slice(0, 14).toLowerCase() ?? ""));
+        if (hit) return mode === "translate" ? hit.translation : hit.explanation;
+        return SLIDE_EXPLANATIONS[page]?.[lang]?.hiddenLogic || SLIDE_EXPLANATIONS[page]?.[lang]?.gist || "";
       }
       return demoPassage(text, mode, lang);
     },
@@ -368,16 +449,17 @@ export function createDemoBackend(): Backend {
           lang,
           items: paragraphs.map((text, index) => ({
             index,
-            translation:
-              lang === "ko"
-                ? `[로컬 PDF 원문 추출] ${text}`
-                : text,
+            translation: lang === "ko" ? `[로컬 PDF 원문 추출] ${text}` : text,
             explanation:
               lang === "ko"
-                ? "Supabase + Claude API 서버를 연결하면 이 문단의 자연스러운 전문 번역과 과외식 해설이 자동으로 채워집니다."
-                : "Connect Supabase + Claude API for full paragraph-by-paragraph translation and commentary.",
+                ? "Supabase + Claude API 서버를 연결하면 이 항목의 자연스러운 전문 번역과 그림·행간 과외 해설이 자동으로 채워집니다."
+                : "Connect Supabase + Claude API for full translation and visual commentary.",
           })),
         };
+      }
+      if (id === DEMO_SLIDES_ID) {
+        const preset = SLIDE_PASSAGES[page]?.[lang];
+        if (preset) return preset;
       }
       return {
         page,
@@ -439,28 +521,29 @@ export function createDemoBackend(): Backend {
       const d = localDocs.get(documentId);
       if (!d) return;
       d.docMap = buildLocalDocMap(d.summary.title, d.pages);
+      d.summary.docKind = detectDocKind(d.pages);
       d.summary.status = "ready";
     },
     async recallPlan(id, lang) {
-      await wait(200);
+      await wait(180);
       const local = localDocs.get(id);
-      const plan = local ? buildLocalRecallPlan(local, lang) : demoRecallPlan(lang);
-      const key = local ? `${PROGRESS_KEY}.${id}` : PROGRESS_KEY;
+      const plan = local ? buildLocalRecallPlan(local, lang) : id === DEMO_SLIDES_ID ? SLIDE_RECALL[lang] : demoRecallPlan(lang);
+      const key = id === DEMO_ID ? PROGRESS_KEY : `${PROGRESS_KEY}.${id}`;
       const saved = readJSON<Record<number, SectionProgress>>(key, {});
       return {
         plan,
-        progress: plan.sections.map((_, i) => saved[i] ?? { ...DEFAULT_PROGRESS, level: local ? 1 : DEMO_START[i] ?? 1 }),
+        progress: plan.sections.map((_, i) => saved[i] ?? { ...DEFAULT_PROGRESS, level: id === DEMO_ID ? DEMO_START[i] ?? 1 : 1 }),
       };
     },
     async gradeRecall(id, lang, section, level, answer) {
-      await wait(level === 1 ? 220 : 600);
+      await wait(level === 1 ? 220 : 520);
       const local = localDocs.get(id);
-      const plan = local ? buildLocalRecallPlan(local, lang) : demoRecallPlan(lang);
+      const plan = local ? buildLocalRecallPlan(local, lang) : id === DEMO_SLIDES_ID ? SLIDE_RECALL[lang] : demoRecallPlan(lang);
       const sec = plan.sections[section];
       const grade = level === 1 ? gradeCloze(sec, answer.blanks ?? [], lang) : gradeByKeywords(sec, answer, level, lang);
-      const key = local ? `${PROGRESS_KEY}.${id}` : PROGRESS_KEY;
+      const key = id === DEMO_ID ? PROGRESS_KEY : `${PROGRESS_KEY}.${id}`;
       const saved = readJSON<Record<number, SectionProgress>>(key, {});
-      const prev = saved[section] ?? { ...DEFAULT_PROGRESS, level: local ? 1 : DEMO_START[section] ?? 1 };
+      const prev = saved[section] ?? { ...DEFAULT_PROGRESS, level: id === DEMO_ID ? DEMO_START[section] ?? 1 : 1 };
       const next = nextLevel(level, grade.score);
       saved[section] = { level: next, lastScore: grade.score, attempts: prev.attempts + 1, at: new Date().toISOString() };
       writeJSON(key, saved);

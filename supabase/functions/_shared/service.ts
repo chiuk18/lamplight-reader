@@ -1,10 +1,10 @@
 // Server logic, written against two small interfaces (Repo, AI) so it can be
 // tested without Supabase or the Claude API. index.ts wires the real ones in.
-import type { DocMap, Lang, PageExplanation, PageRecord, Plan } from "./types.ts";
+import type { DocKind, DocMap, Lang, PageExplanation, PageRecord, Plan } from "./types.ts";
 import { checkChat, checkNewDocument } from "./limits.ts";
 import { docMapText, normaliseDocMap } from "./docmap.ts";
 import { normaliseExplanation } from "./explanation.ts";
-import { IMAGE_TEXT_THRESHOLD, type PassageMode } from "./prompts.ts";
+import { detectDocKind, shouldSendPageImage, type PassageMode } from "./prompts.ts";
 import { PLAN_LIMITS } from "./limits.ts";
 import { costUSD, type Usage } from "./pricing.ts";
 import {
@@ -85,6 +85,7 @@ export interface AI {
   docMap(pageTexts: string[]): Promise<AIResult<unknown>>;
   explain(input: {
     lang: Lang;
+    docKind?: DocKind;
     mapText: string;
     page: number;
     pageCount: number;
@@ -93,7 +94,17 @@ export interface AI {
     next?: string;
     imageBase64?: string;
   }): Promise<AIResult<unknown>>;
-  chat(input: { lang: Lang; plan: Plan; mapText: string; pageText: string; page: number; history: ChatRow[]; message: string }): Promise<AIResult<string>>;
+  chat(input: {
+    lang: Lang;
+    docKind?: DocKind;
+    plan: Plan;
+    mapText: string;
+    pageText: string;
+    page: number;
+    history: ChatRow[];
+    message: string;
+    imageBase64?: string;
+  }): Promise<AIResult<string>>;
   passage(input: { mode: PassageMode; lang: Lang; mapText: string; pageText: string; page: number; passage: string }): Promise<AIResult<string>>;
   recallPlan(input: { lang: Lang; mapText: string; pageTexts: string[] }): Promise<AIResult<unknown>>;
   recallGrade(input: { lang: Lang; title: string; level: number; points: Array<{ id: string; cue: string; text: string }>; pageText: string; answer: string }): Promise<AIResult<unknown>>;
@@ -157,14 +168,18 @@ export async function explainPage(c: Ctx, docId: string, page: number, lang: Lan
   if (!cur) throw new HttpError(404, "no_page");
   const prev = pages.find((p) => p.page_no === page - 1);
   const next = pages.find((p) => p.page_no === page + 1);
+  const docKind = detectDocKind(pages);
   let imageBase64: string | undefined;
-  if (cur.text.trim().length < IMAGE_TEXT_THRESHOLD) imageBase64 = (await c.repo.pageImageBase64(cur.image_path)) ?? undefined;
+  if (shouldSendPageImage(cur, docKind === "slide")) {
+    imageBase64 = (await c.repo.pageImageBase64(cur.image_path)) ?? undefined;
+  }
 
   let lastErr: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const r = await c.ai.explain({
         lang,
+        docKind,
         mapText: docMapText(doc.doc_map),
         page,
         pageCount: doc.page_count,
@@ -263,8 +278,23 @@ export async function chat(c: Ctx, body: { documentId?: string; page?: number; m
   const lang: Lang = body.lang === "en" || body.lang === "ko" ? body.lang : await c.repo.getLang(c.userId);
   const pages = await c.repo.getPages(docId);
   const cur = pages.find((p) => p.page_no === page);
+  const docKind = detectDocKind(pages);
+  let imageBase64: string | undefined;
+  if (cur && shouldSendPageImage(cur, docKind === "slide")) {
+    imageBase64 = (await c.repo.pageImageBase64(cur.image_path)) ?? undefined;
+  }
   const history = await c.repo.recentChat(docId, 10);
-  const r = await c.ai.chat({ lang, plan, mapText: docMapText(doc.doc_map), pageText: cur?.text ?? "", page, history, message });
+  const r = await c.ai.chat({
+    lang,
+    docKind,
+    plan,
+    mapText: docMapText(doc.doc_map),
+    pageText: cur?.text ?? "",
+    page,
+    history,
+    message,
+    imageBase64,
+  });
   await log(c, docId, "chat", r);
   const reply = r.data.trim();
   await c.repo.saveChat(c.userId, docId, [

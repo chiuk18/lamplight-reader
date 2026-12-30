@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { paragraphs } from "../../supabase/functions/_shared/explanation.ts";
-import type { Highlight, Lang, PageExplanation, Term } from "../../supabase/functions/_shared/types.ts";
+import type { DocKind, Highlight, Lang, PageExplanation, Term } from "../../supabase/functions/_shared/types.ts";
 import { elevation, font, HL, radius, space, useColors } from "../theme";
 import { MarkdownText } from "./MarkdownText";
 import { Button, Chip, cursorPointer, Icon, Segmented, Skeleton, T } from "./ui";
@@ -9,6 +9,11 @@ import { Button, Chip, cursorPointer, Icon, Segmented, Skeleton, T } from "./ui"
 export const PANEL_TEXT = {
   ko: {
     tutor: "튜터 해설",
+    slideTutor: "슬라이드 해설",
+    visual: "그림·도표 쉽게 읽기",
+    logic: "생략된 행간 · 유추 포인트",
+    formula: "수식·계산 단계별 풀이",
+    exam: "시험·복습 핵심 포인트",
     simple: "쉬운 핵심 풀이",
     context: "앞뒤 흐름 연결",
     example: "쉬운 일상 비유",
@@ -19,11 +24,17 @@ export const PANEL_TEXT = {
     retry: "다시 시도",
     ai: "AI 해설은 핵심 이해를 돕는 참고 자료예요. 정확한 인용은 원문을 확인해 주세요.",
     ask: "이 페이지에 대해 질문하기",
+    askSlide: "이 슬라이드 그래프·논리 질문하기",
     addCard: "카드 저장",
     imp: ["참고 페이지", "참고 페이지", "알아두면 좋아요", "중요한 페이지", "핵심 페이지", "핵심 페이지"],
   },
   en: {
     tutor: "Tutor notes",
+    slideTutor: "Slide tutor",
+    visual: "How to read the figure/chart",
+    logic: "Omitted logic & intuition",
+    formula: "Formula & calculation steps",
+    exam: "Exam & review takeaway",
     simple: "Plain explanation",
     context: "How it connects",
     example: "Everyday analogy",
@@ -34,6 +45,7 @@ export const PANEL_TEXT = {
     retry: "Try again",
     ai: "AI notes help comprehension. Verify exact citations in the original.",
     ask: "Ask about this page",
+    askSlide: "Ask about this slide's visual or logic",
     addCard: "Save card",
     imp: ["Skim", "Skim", "Good to know", "Important", "Core page", "Core page"],
   },
@@ -47,11 +59,12 @@ type PanelTab = "guide" | "quotes" | "terms";
 
 /**
  * Editorial, high-readability Tutor Explanation Panel.
- * Uses structured sub-tabs (쉬운 해설 / 핵심 문장 / 용어) + numbered point cards + generous 1.75x Korean typography
- * so nothing ever feels like a cramped wall of text.
+ * Optimized for BOTH university lecture slides (Visual Guide + Hidden Logic + Formula Steps + Exam Point)
+ * and academic papers (Numbered points + Analogy + Context + Quotes + Terms).
  */
 export function ExplanationBody({
   lang,
+  docKind = "paper",
   data,
   error,
   onRetry,
@@ -64,6 +77,7 @@ export function ExplanationBody({
   pageCount,
 }: {
   lang: Lang;
+  docKind?: DocKind;
   data: PageExplanation | null;
   error: boolean;
   onRetry: () => void;
@@ -106,6 +120,22 @@ export function ExplanationBody({
 
   const simplePoints = paragraphs(data.simple);
 
+  const visualBg = c.isDark ? "#0D2420" : "#ECFDF5";
+  const visualBorder = c.isDark ? "#134E4A" : "#A7F3D0";
+  const visualInk = c.isDark ? "#34D399" : "#047857";
+
+  const logicBg = c.isDark ? "#181832" : "#EEF2FF";
+  const logicBorder = c.isDark ? "#312E81" : "#C7D2FE";
+  const logicInk = c.isDark ? "#A5B4FC" : "#4338CA";
+
+  const formulaBg = c.isDark ? "#0E2030" : "#F0F9FF";
+  const formulaBorder = c.isDark ? "#0C4A6E" : "#BAE6FD";
+  const formulaInk = c.isDark ? "#38BDF8" : "#0369A1";
+
+  const examBg = c.isDark ? "#2A151B" : "#FFF1F2";
+  const examBorder = c.isDark ? "#7F1D1D" : "#FECDD3";
+  const examInk = c.isDark ? "#FDA4AF" : "#BE123C";
+
   return (
     <View style={styles.wrap}>
       {/* Clean Sub-Tab Switcher for Zero Wall-of-Text */}
@@ -114,7 +144,7 @@ export function ExplanationBody({
         value={tab}
         onChange={setTab}
         options={[
-          { key: "guide", label: lang === "ko" ? "쉬운 해설" : "Guide" },
+          { key: "guide", label: lang === "ko" ? (docKind === "slide" ? "슬라이드 풀이" : "쉬운 해설") : "Guide" },
           { key: "quotes", label: lang === "ko" ? `핵심 문장 ${data.highlights.length}` : `Quotes ${data.highlights.length}` },
           { key: "terms", label: lang === "ko" ? `용어 ${data.terms.length}` : `Terms ${data.terms.length}` },
         ]}
@@ -122,6 +152,58 @@ export function ExplanationBody({
 
       {tab === "guide" && (
         <View style={{ gap: space.md }}>
+          {/* Visual / Chart / Diagram Breakdown Card (Top priority for lecture slides!) */}
+          {!!data.visualGuide && (
+            <View style={[styles.calloutCard, { backgroundColor: visualBg, borderColor: visualBorder }]}>
+              <View style={styles.secHead}>
+                <Icon name="analytics-outline" size={15} color={visualInk} />
+                <T v="caption" color={visualInk} style={{ fontFamily: font.bold }}>
+                  {l.visual}
+                </T>
+              </View>
+              <MarkdownText text={data.visualGuide} />
+            </View>
+          )}
+
+          {/* Hidden Logic & Inference Card (Fills in what professors say verbally!) */}
+          {!!data.hiddenLogic && (
+            <View style={[styles.calloutCard, { backgroundColor: logicBg, borderColor: logicBorder }]}>
+              <View style={styles.secHead}>
+                <Icon name="git-network-outline" size={15} color={logicInk} />
+                <T v="caption" color={logicInk} style={{ fontFamily: font.bold }}>
+                  {l.logic}
+                </T>
+              </View>
+              <MarkdownText text={data.hiddenLogic} />
+            </View>
+          )}
+
+          {/* Formula & Calculation Steps Card */}
+          {!!data.formulaSteps && (
+            <View style={[styles.calloutCard, { backgroundColor: formulaBg, borderColor: formulaBorder }]}>
+              <View style={styles.secHead}>
+                <Icon name="calculator-outline" size={15} color={formulaInk} />
+                <T v="caption" color={formulaInk} style={{ fontFamily: font.bold }}>
+                  {l.formula}
+                </T>
+              </View>
+              <MarkdownText text={data.formulaSteps} />
+            </View>
+          )}
+
+          {/* Exam / High-Yield Takeaway Banner */}
+          {!!data.examPoint && (
+            <View style={[styles.calloutCard, { backgroundColor: examBg, borderColor: examBorder }]}>
+              <View style={styles.secHead}>
+                <Icon name="flag-outline" size={15} color={examInk} />
+                <T v="caption" color={examInk} style={{ fontFamily: font.bold }}>
+                  {l.exam}
+                </T>
+              </View>
+              <MarkdownText text={data.examPoint} />
+            </View>
+          )}
+
           {/* Numbered Easy Explanation Points */}
           <View style={{ gap: space.sm }}>
             <View style={styles.secHead}>
@@ -290,7 +372,7 @@ export function ExplanationBody({
         </View>
       )}
 
-      <Button title={l.ask} icon="chatbubble-ellipses-outline" kind="secondary" onPress={onAsk} />
+      <Button title={docKind === "slide" ? l.askSlide : l.ask} icon="chatbubble-ellipses-outline" kind="secondary" onPress={onAsk} />
       <T v="caption" color={c.muted} style={{ textAlign: "center", lineHeight: 18 }}>
         {l.ai}
       </T>

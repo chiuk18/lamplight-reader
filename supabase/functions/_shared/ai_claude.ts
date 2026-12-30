@@ -64,31 +64,36 @@ export function createClaudeAI(client = new Anthropic()): AI {
       // System prompt + document map are the same for every page of a document:
       // mark them for prompt caching so pages 2..n read them at a tenth of the price.
       const system: Anthropic.TextBlockParam[] = [
-        { type: "text", text: explainSystemPrompt(i.lang) },
+        { type: "text", text: explainSystemPrompt(i.lang, i.docKind ?? "paper") },
         { type: "text", text: `DOCUMENT MAP\n${i.mapText}`, cache_control: { type: "ephemeral" } },
       ];
       const user: Anthropic.ContentBlockParam[] = [];
       if (i.imageBase64) user.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: i.imageBase64 } });
-      user.push({ type: "text", text: explainUserPrompt({ page: i.page, pageCount: i.pageCount, prev: i.prev, current: i.current, next: i.next }) });
-      return structured(explainModel, system, user, EXPLANATION_SCHEMA as unknown as Record<string, unknown>, 3000);
+      user.push({ type: "text", text: explainUserPrompt({ page: i.page, pageCount: i.pageCount, prev: i.prev, current: i.current, next: i.next, docKind: i.docKind }) });
+      return structured(explainModel, system, user, EXPLANATION_SCHEMA as unknown as Record<string, unknown>, 4000);
     },
 
-    async chat(i: { lang: Lang; plan: Plan; mapText: string; pageText: string; page: number; history: ChatRow[]; message: string }) {
+    async chat(i) {
       const model = i.plan === "pro" ? env("CHAT_MODEL_PRO", MODELS.sonnet) : env("CHAT_MODEL_FREE", MODELS.haiku);
       const s = speedSettings(model);
       const messages: Anthropic.Beta.BetaMessageParam[] = [];
       for (const h of i.history) messages.push({ role: h.role, content: h.content });
       while (messages.length && messages[0].role !== "user") messages.shift();
-      messages.push({ role: "user", content: `[I am on page ${i.page}]\n${i.message}` });
+      const userContent: Anthropic.Beta.BetaContentBlockParam[] = [];
+      if (i.imageBase64) {
+        userContent.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: i.imageBase64 } });
+      }
+      userContent.push({ type: "text", text: `[I am on ${i.docKind === "slide" ? "slide" : "page"} ${i.page}]\n${i.message}` });
+      messages.push({ role: "user", content: userContent });
       const system: Anthropic.Beta.BetaTextBlockParam[] = [
-        { type: "text", text: chatSystemPrompt(i.lang) },
+        { type: "text", text: chatSystemPrompt(i.lang, i.docKind ?? "paper") },
         { type: "text", text: `DOCUMENT MAP\n${i.mapText}`, cache_control: { type: "ephemeral" } },
-        { type: "text", text: `CURRENT PAGE ${i.page} TEXT\n${i.pageText || "(no text on this page)"}` },
+        { type: "text", text: `CURRENT ${i.docKind === "slide" ? "SLIDE" : "PAGE"} ${i.page} TEXT\n${i.pageText || "(no text on this page; inspect the attached image)"}` },
       ];
       const useFallback = model.startsWith("claude-sonnet-5-5");
       const res = await client.beta.messages.create({
         model,
-        max_tokens: 2000,
+        max_tokens: 2200,
         system,
         ...(s.thinking ? { thinking: s.thinking } : {}),
         output_config: { effort: s.effort },
