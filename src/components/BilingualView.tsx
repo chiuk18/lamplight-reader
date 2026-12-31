@@ -223,8 +223,6 @@ export const BilingualPage = memo(function BilingualPage({
                       {
                         backgroundColor: bg,
                         borderColor: border,
-                        borderLeftWidth: 3,
-                        borderLeftColor: ink,
                       },
                     ]}
                   >
@@ -257,7 +255,7 @@ export const BilingualPage = memo(function BilingualPage({
           {showExplain && explanation && (
             <View style={{ gap: space.sm }}>
               {!!explanation.visualGuide && (
-                <View style={[styles.insightBox, { backgroundColor: c.surface2, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: visualInk }]}>
+                <View style={[styles.insightBox, { backgroundColor: c.surface2, borderColor: c.line }]}>
                   <View style={styles.tutorHead}>
                     <Icon name="analytics-outline" size={14} color={visualInk} />
                     <T v="caption" color={visualInk} style={{ fontFamily: font.semibold }}>
@@ -269,7 +267,7 @@ export const BilingualPage = memo(function BilingualPage({
               )}
 
               {!!explanation.hiddenLogic && (
-                <View style={[styles.insightBox, { backgroundColor: c.surface2, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: logicInk }]}>
+                <View style={[styles.insightBox, { backgroundColor: c.surface2, borderColor: c.line }]}>
                   <View style={styles.tutorHead}>
                     <Icon name="git-network-outline" size={14} color={logicInk} />
                     <T v="caption" color={logicInk} style={{ fontFamily: font.semibold }}>
@@ -281,7 +279,7 @@ export const BilingualPage = memo(function BilingualPage({
               )}
 
               {!!explanation.formulaSteps && (
-                <View style={[styles.insightBox, { backgroundColor: c.surface2, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: formulaInk }]}>
+                <View style={[styles.insightBox, { backgroundColor: c.surface2, borderColor: c.line }]}>
                   <View style={styles.tutorHead}>
                     <Icon name="calculator-outline" size={14} color={formulaInk} />
                     <T v="caption" color={formulaInk} style={{ fontFamily: font.semibold }}>
@@ -293,7 +291,7 @@ export const BilingualPage = memo(function BilingualPage({
               )}
 
               {!!explanation.examPoint && (
-                <View style={[styles.insightBox, { backgroundColor: examBg, borderColor: examBorder, borderLeftWidth: 3, borderLeftColor: examInk }]}>
+                <View style={[styles.insightBox, { backgroundColor: examBg, borderColor: examBorder }]}>
                   <View style={styles.tutorHead}>
                     <Icon name="flag-outline" size={14} color={examInk} />
                     <T v="caption" color={examInk} style={{ fontFamily: font.semibold }}>
@@ -369,7 +367,7 @@ export const BilingualPage = memo(function BilingualPage({
                     display === "both" && sideBySide
                       ? [styles.enColWide, { borderRightColor: c.line }]
                       : display === "both"
-                        ? [styles.enBoxMobile, { backgroundColor: c.surface2, borderLeftColor: c.lineStrong }]
+                        ? [styles.enBoxMobile, { backgroundColor: c.surface2, borderColor: c.line }]
                         : undefined,
                   ]}
                 >
@@ -460,7 +458,7 @@ export const BilingualPage = memo(function BilingualPage({
 
             {/* Tutor Insight Box (과외 해설) */}
             {showExplain && (loading && !tr ? null : !!tr?.explanation) && (
-              <View style={[styles.tutorBox, { backgroundColor: c.surface2, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: c.brand }]}>
+              <View style={[styles.tutorBox, { backgroundColor: c.surface2, borderColor: c.line }]}>
                 <View style={styles.tutorHead}>
                   <Icon name="bulb-outline" size={14} color={c.brand} />
                   <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold }}>
@@ -529,7 +527,7 @@ const styles = StyleSheet.create({
   splitCols: { flexDirection: "row", gap: space.lg, alignItems: "flex-start" },
   enColWide: { flex: 0.92, paddingRight: space.lg, borderRightWidth: StyleSheet.hairlineWidth },
   koColWide: { flex: 1.08 },
-  enBoxMobile: { borderRadius: radius.sm, borderLeftWidth: 3, paddingHorizontal: space.md, paddingVertical: 10 },
+  enBoxMobile: { borderRadius: radius.sm, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: space.md, paddingVertical: 10 },
   tutorBox: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.md, gap: 6 },
   hlNoteBox: { marginTop: 10, borderRadius: radius.md, borderWidth: 1.5, padding: space.sm, gap: 6 },
   miniPill: { flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill },

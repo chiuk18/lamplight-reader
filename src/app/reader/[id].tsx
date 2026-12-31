@@ -1,7 +1,7 @@
 import { BlurView } from "expo-blur";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -89,8 +89,7 @@ export default function Reader() {
   const [chat, setChat] = useState<{ open: boolean; quote?: string }>({ open: false });
   const [sideTab, setSideTab] = useState<SideTab>("tutor");
   const [sel, setSel] = useState<{ page: number; i: number } | null>(null);
-  const [snap, setSnap] = useState<SheetSnap>("peek");
-  const [immersed, setImmersed] = useState(false);
+  const [snap, setSnap] = useState<SheetSnap>("closed");
 
   const [zoom, setZoom] = useState(1);
   const [outlineModal, setOutlineModal] = useState<{ open: boolean; tab: OutlineTab }>({ open: false, tab: "toc" });
@@ -113,7 +112,8 @@ export default function Reader() {
 
   const sheet = useRef<BottomSheetHandle>(null);
   const origList = useRef<FlatList<PageData>>(null);
-  const biList = useRef<FlatList<PageData>>(null);
+  const biScroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const biPageY = useRef<Record<number, number>>({});
   const inflight = useRef(new Set<string>());
   const transInflight = useRef(new Set<string>());
   const restored = useRef(false);
@@ -249,21 +249,17 @@ export default function Reader() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, page, lang, pages.length, docKind]);
 
-  // On mobile: in Bilingual mode, tuck bottom sheet away so full screen is dedicated to crisp translation reading!
-  useEffect(() => {
-    if (wide) return;
-    if (view === "bilingual") {
-      sheet.current?.snap("closed");
-    } else if (!immersed) {
-      sheet.current?.snap("peek");
-    }
-  }, [view, wide, immersed]);
-
   const scrollToPageIndex = useCallback(
     (p: number, animated: boolean) => {
       const idx = Math.max(0, Math.min(pages.length - 1, p - 1));
-      const target = view === "original" ? origList.current : biList.current;
-      target?.scrollToIndex({ index: idx, animated, viewOffset: headerH + space.md });
+      if (view === "original") {
+        origList.current?.scrollToIndex({ index: idx, animated, viewOffset: headerH + space.md });
+      } else {
+        const y = biPageY.current[p];
+        if (typeof y === "number") {
+          biScroll.current?.scrollTo({ y: Math.max(0, y - headerH - 8), animated });
+        }
+      }
     },
     [pages.length, view, headerH],
   );
@@ -282,9 +278,8 @@ export default function Reader() {
       setPage(p);
       scrollToPageIndex(p, true);
       setOutlineModal((m) => (m.open ? { ...m, open: false } : m));
-      if (!wide && view === "original") sheet.current?.snap("peek");
     },
-    [pages.length, scrollToPageIndex, wide, view],
+    [pages.length, scrollToPageIndex],
   );
 
   const handleToggleBookmark = useCallback(
@@ -401,13 +396,6 @@ export default function Reader() {
     }
   }
 
-  function toggleImmersion() {
-    if (wide) return;
-    const next = !immersed;
-    setImmersed(next);
-    sheet.current?.snap(next ? "closed" : view === "original" ? "peek" : "closed");
-  }
-
   if (failed)
     return (
       <SafeAreaView style={[styles.center, { backgroundColor: c.bg }]}>
@@ -466,7 +454,6 @@ export default function Reader() {
         <T
           v="h2"
           style={{ fontSize: 16, lineHeight: 24, fontFamily: font.semibold }}
-          numberOfLines={!wide && snap === "peek" ? 2 : undefined}
           selectable
         >
           {entry.data.gist}
@@ -500,7 +487,7 @@ export default function Reader() {
         tap();
         setActive(active === i ? null : i);
         if (view === "bilingual") setView("original");
-        if (!wide) sheet.current?.snap("peek");
+        if (!wide) sheet.current?.snap("closed");
       }}
       onAsk={() => openAsk()}
       onJump={goTo}
@@ -586,7 +573,7 @@ export default function Reader() {
   const webPanStyle =
     Platform.OS === "web" && zoom > 1 ? ({ overflowX: "auto", overflowY: "auto", WebkitOverflowScrolling: "touch" } as object) : null;
   const zoomedMinWidth = Platform.OS === "web" && zoom > 1 ? Math.max(centerAvailW, pageWidth + space.md * 2) : undefined;
-  const topOffset = immersed && !wide ? insets.top : headerH;
+  const topOffset = headerH;
 
   const original = (
     <PinchZoomContainer
@@ -603,7 +590,7 @@ export default function Reader() {
           scrollEnabled={drawTool === "off"}
           contentContainerStyle={{
             paddingTop: topOffset + (drawBarOpen ? 58 : space.md),
-            paddingBottom: wide ? 110 : PEEK + insets.bottom + 110,
+            paddingBottom: wide ? 110 : space.xxl,
             paddingHorizontal: space.md,
             alignItems: "center",
             gap: space.md,
@@ -643,7 +630,7 @@ export default function Reader() {
           }}
           contentContainerStyle={{
             paddingTop: topOffset + (drawBarOpen ? 58 : space.md),
-            paddingBottom: wide ? 110 : PEEK + insets.bottom + 110,
+            paddingBottom: wide ? 110 : space.xxl,
             paddingHorizontal: space.md,
             alignItems: "center",
             gap: GAP,
@@ -822,85 +809,93 @@ export default function Reader() {
   );
 
   const bilingual = (
-    <FlatList
-      key="bilingual-list"
-      ref={biList}
+    <ScrollView
+      key="bilingual-scroll"
+      ref={biScroll}
       style={{ flex: 1 }}
-      data={pages}
-      keyExtractor={(p) => String(p.pageNo)}
-      onViewableItemsChanged={onViewable}
-      viewabilityConfig={VIEWABILITY_CONFIG}
-      windowSize={5}
-      nestedScrollEnabled
+      scrollEventThrottle={120}
       keyboardDismissMode="on-drag"
-      onScrollToIndexFailed={(info) => {
-        setTimeout(() => {
-          biList.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true });
-        }, 120);
+      onScroll={(e) => {
+        const sy = e.nativeEvent.contentOffset.y + headerH + 140;
+        let current = 1;
+        for (const p of pages) {
+          const y = biPageY.current[p.pageNo];
+          if (typeof y === "number" && y <= sy) current = p.pageNo;
+        }
+        if (current !== page) setPage(current);
       }}
       contentContainerStyle={{
-        paddingTop: (immersed && !wide ? insets.top : headerH) + space.md,
-        paddingBottom: wide ? 110 : insets.bottom + 120,
+        paddingTop: headerH + space.md,
+        paddingBottom: wide ? 110 : space.xxl,
         maxWidth: wide ? 900 : 680,
         alignSelf: "center",
         width: "100%",
       }}
-      ListHeaderComponent={<View style={{ paddingHorizontal: space.lg, marginBottom: space.xs }}>{bilingualHeaderBar}</View>}
-      ListFooterComponent={<View style={{ paddingHorizontal: space.lg }}>{reviewCard}</View>}
-      renderItem={({ item }) => {
+    >
+      <View style={{ paddingHorizontal: space.lg, marginBottom: space.xs }}>{bilingualHeaderBar}</View>
+      {pages.map((item) => {
         const te = transCache[key(item.pageNo, lang)];
         const ex = cache[key(item.pageNo, lang)]?.data ?? null;
         return (
-          <BilingualPage
-            pageNo={item.pageNo}
-            docKind={docKind}
-            image={item.image}
-            aspectRatio={item.height ? item.width / item.height : 1.333}
-            explanation={ex}
-            transcriptCues={matchedTranscript?.byPage[item.pageNo] ?? []}
-            paras={paras[item.pageNo - 1]}
-            translation={te?.data ?? null}
-            loading={te?.loading ?? false}
-            highlights={hlFor(item.pageNo)}
-            lang={lang}
-            prefs={prefs}
-            display={bilingualDisplay}
-            showExplain={showTutorInBilingual}
-            sideBySide={centerAvailW >= 680}
-            bookmarked={bookmarks.includes(item.pageNo)}
-            searchQuery={searchQuery}
-            highlightIndex={sel?.page === item.pageNo ? sel.i : null}
-            onOpenOriginal={() => {
-              select();
-              setPage(item.pageNo);
-              setView("original");
+          <View
+            key={item.pageNo}
+            onLayout={(e) => {
+              biPageY.current[item.pageNo] = e.nativeEvent.layout.y;
             }}
-            onOpenTranscript={() => setTranscriptOpen(true)}
-            onAsk={(i) => openAsk(paras[item.pageNo - 1][i].text)}
-            onSaveCard={(_i, orig, trText) => {
-              saveCard(orig.slice(0, 180) + (orig.length > 180 ? "…" : ""), trText || `${item.pageNo}쪽 핵심 문단`, item.pageNo, orig.slice(0, 200));
-            }}
-            onAddNote={(_i, orig) => {
-              if (!id) return;
-              setNotes(addNote(id, { page: item.pageNo, quote: orig.slice(0, 240), note: lang === "ko" ? "중요 문단 저장" : "Saved paragraph", color: "amber" }));
-              flash(lang === "ko" ? "노트에 저장했어요" : "Saved to notes");
-            }}
-            onReveal={
-              reveal && sel?.page === item.pageNo
-                ? (y) => {
-                    setReveal(false);
-                    setTimeout(() => biList.current?.scrollToIndex({ index: item.pageNo - 1, viewOffset: headerH + space.xl - y, animated: true }), 80);
-                  }
-                : undefined
-            }
-          />
+          >
+            <BilingualPage
+              pageNo={item.pageNo}
+              docKind={docKind}
+              image={item.image}
+              aspectRatio={item.height ? item.width / item.height : 1.333}
+              explanation={ex}
+              transcriptCues={matchedTranscript?.byPage[item.pageNo] ?? []}
+              paras={paras[item.pageNo - 1]}
+              translation={te?.data ?? null}
+              loading={te?.loading ?? false}
+              highlights={hlFor(item.pageNo)}
+              lang={lang}
+              prefs={prefs}
+              display={bilingualDisplay}
+              showExplain={showTutorInBilingual}
+              sideBySide={centerAvailW >= 680}
+              bookmarked={bookmarks.includes(item.pageNo)}
+              searchQuery={searchQuery}
+              highlightIndex={sel?.page === item.pageNo ? sel.i : null}
+              onOpenOriginal={() => {
+                select();
+                setPage(item.pageNo);
+                setView("original");
+              }}
+              onOpenTranscript={() => setTranscriptOpen(true)}
+              onAsk={(i) => openAsk(paras[item.pageNo - 1][i].text)}
+              onSaveCard={(_i, orig, trText) => {
+                saveCard(orig.slice(0, 180) + (orig.length > 180 ? "…" : ""), trText || `${item.pageNo}쪽 핵심 문단`, item.pageNo, orig.slice(0, 200));
+              }}
+              onAddNote={(_i, orig) => {
+                if (!id) return;
+                setNotes(addNote(id, { page: item.pageNo, quote: orig.slice(0, 240), note: lang === "ko" ? "중요 문단 저장" : "Saved paragraph", color: "amber" }));
+                flash(lang === "ko" ? "노트에 저장했어요" : "Saved to notes");
+              }}
+              onReveal={
+                reveal && sel?.page === item.pageNo
+                  ? (y) => {
+                      setReveal(false);
+                      const base = biPageY.current[item.pageNo] ?? 0;
+                      setTimeout(() => biScroll.current?.scrollTo({ y: Math.max(0, base + y - headerH - space.md), animated: true }), 80);
+                    }
+                  : undefined
+              }
+            />
+          </View>
         );
-      }}
-    />
+      })}
+      <View style={{ paddingHorizontal: space.lg }}>{reviewCard}</View>
+    </ScrollView>
   );
 
   // Slide / Page Thumbnail Filmstrip (GoodNotes / Keynote quick-jump!)
-  const filmstrip = filmstripOpen && (wide || snap === "peek" || snap === "closed") && (
+  const filmstrip = filmstripOpen && (
     <View
       style={[
         styles.filmstrip,
@@ -908,7 +903,7 @@ export default function Reader() {
         glassSurface(c),
         {
           borderColor: c.line,
-          bottom: wide ? 68 : snap === "closed" ? Math.max(insets.bottom, 16) + 52 : PEEK + insets.bottom + 62,
+          bottom: wide ? 68 : 10,
         },
       ]}
     >
@@ -920,7 +915,10 @@ export default function Reader() {
           return (
             <Pressable
               key={p.pageNo}
-              onPress={() => goTo(p.pageNo)}
+              onPress={() => {
+                goTo(p.pageNo);
+                if (!wide) setFilmstripOpen(false);
+              }}
               style={[
                 styles.thumbItem,
                 cursorPointer,
@@ -946,8 +944,8 @@ export default function Reader() {
     </View>
   );
 
-  // Floating Page / Filmstrip / Single-Slide / Draw / Summary Bar
-  const navPill = (wide || snap === "peek" || snap === "closed") && (
+  // Desktop / iPad Floating Bottom Pill
+  const navPill = wide && (
     <View
       style={[
         styles.navPill,
@@ -955,7 +953,7 @@ export default function Reader() {
         glassSurface(c),
         {
           borderColor: c.line,
-          bottom: wide ? 18 : snap === "closed" ? Math.max(insets.bottom, 16) : PEEK + insets.bottom + 10,
+          bottom: 18,
         },
       ]}
     >
@@ -1023,33 +1021,152 @@ export default function Reader() {
           )}
         </>
       )}
-
-      {!wide && (
-        <>
-          <View style={[styles.vSep, { backgroundColor: c.line }]} />
-          {snap === "closed" ? (
-            <Pressable
-              onPress={() => {
-                setImmersed(false);
-                sheet.current?.snap("half");
-              }}
-              style={[styles.openTutorBtn, cursorPointer, { backgroundColor: c.brandSoft }]}
-            >
-              <Icon name="sparkles" size={13} color={c.brandInk} />
-              <T v="caption" color={c.brandInk}>
-                {lang === "ko" ? "요약 해설" : "Summary"}
-              </T>
-            </Pressable>
-          ) : (
-            <IconButton name={immersed ? "contract-outline" : "expand-outline"} label="전체 화면 전환" size={16} onPress={toggleImmersion} />
-          )}
-        </>
-      )}
     </View>
   );
 
-  // Ultra-clean Header (Apple Books / GoodNotes minimalism on Mobile, Full Workspace Toolbar on iPad/Mac)
-  const header = (!immersed || wide) && (
+  // Mobile Fixed Docked iOS Bottom Toolbar — NEVER covers reading text, NEVER jumps or disappears!
+  const mobileSafePad =
+    Platform.OS === "web"
+      ? ({ paddingBottom: "max(10px, env(safe-area-inset-bottom))" } as object)
+      : { paddingBottom: Math.max(insets.bottom, 10) };
+
+  const mobileDockBar = !wide && (
+    <View
+      style={[
+        styles.mobileDock,
+        glassSurface(c),
+        mobileSafePad,
+        { borderTopColor: c.line },
+      ]}
+    >
+      {/* Left: Page Pager + Thumbnail Filmstrip Toggle */}
+      <View style={styles.dockGroup}>
+        <IconButton name="chevron-back" label="이전 쪽" size={18} onPress={() => goTo(page - 1)} />
+        <Pressable
+          onPress={() => {
+            tap();
+            setFilmstripOpen((v) => !v);
+          }}
+          style={[
+            styles.dockPagePill,
+            cursorPointer,
+            { backgroundColor: filmstripOpen ? c.brandSoft : c.surface2 },
+          ]}
+        >
+          <Icon name="grid-outline" size={12} color={filmstripOpen ? c.brandInk : c.muted} />
+          <T v="caption" color={filmstripOpen ? c.brandInk : c.ink} style={{ fontFamily: font.semibold, fontSize: 12.5 }}>
+            {page}/{pages.length}
+          </T>
+        </Pressable>
+        <IconButton name="chevron-forward" label="다음 쪽" size={18} onPress={() => goTo(page + 1)} />
+      </View>
+
+      {/* Right: Mode-Specific Clean Actions */}
+      <View style={styles.dockGroup}>
+        {view === "original" ? (
+          <>
+            {Math.abs(zoom - 1) > 0.01 && (
+              <Pressable
+                onPress={() => {
+                  tap();
+                  setZoom(1);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="화면 맞춤 (100%)"
+                style={[styles.zoomResetPill, cursorPointer, { backgroundColor: c.brandSoft }]}
+              >
+                <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold, fontSize: 11.5 }}>
+                  {Math.round(zoom * 100)}%
+                </T>
+                <Icon name="close-circle" size={13} color={c.brandInk} />
+              </Pressable>
+            )}
+            <IconButton
+              name="pencil-outline"
+              label="필기 및 영역 AI 질문"
+              size={18}
+              active={drawBarOpen}
+              onPress={() => {
+                tap();
+                setDrawBarOpen((v) => {
+                  if (v) setDrawTool("off");
+                  return !v;
+                });
+              }}
+            />
+            <IconButton
+              name={singleSlide ? "albums-outline" : "swap-horizontal-outline"}
+              label={singleSlide ? "세로 스크롤로 전환" : "가로 한 장씩 보기"}
+              size={18}
+              active={singleSlide}
+              onPress={() => {
+                select();
+                setSingleSlide((v) => !v);
+                flash(!singleSlide ? "가로 한 장씩 보기" : "세로 스크롤 보기");
+              }}
+            />
+            <Pressable
+              onPress={() => {
+                tap();
+                sheet.current?.snap(snap === "closed" ? "half" : "closed");
+              }}
+              style={({ pressed }) => [
+                styles.dockPrimaryBtn,
+                cursorPointer,
+                {
+                  backgroundColor: snap === "closed" ? c.brand : c.surface2,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+            >
+              <Icon name={snap === "closed" ? "sparkles" : "chevron-down"} size={13} color={snap === "closed" ? "#FFFFFF" : c.ink} />
+              <T v="caption" color={snap === "closed" ? "#FFFFFF" : c.ink} style={{ fontFamily: font.semibold, fontSize: 12.5 }}>
+                {snap === "closed" ? (lang === "ko" ? "해설" : "Guide") : "닫기"}
+              </T>
+            </Pressable>
+          </>
+        ) : (
+          <>
+            <IconButton
+              name="mic-outline"
+              label="강의 대본 · 시험 분석"
+              size={18}
+              active={(matchedTranscript?.examCount ?? 0) > 0}
+              onPress={() => {
+                tap();
+                setTranscriptOpen(true);
+              }}
+            />
+            <IconButton
+              name="chatbubble-ellipses-outline"
+              label="AI 질문"
+              size={18}
+              onPress={() => openAsk()}
+            />
+            <Pressable
+              onPress={() => {
+                tap();
+                router.push({ pathname: "/review/[id]", params: { id: doc.id } });
+              }}
+              style={({ pressed }) => [
+                styles.dockPrimaryBtn,
+                cursorPointer,
+                { backgroundColor: c.brandSoft, opacity: pressed ? 0.8 : 1 },
+              ]}
+            >
+              <Icon name="create-outline" size={13} color={c.brandInk} />
+              <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold, fontSize: 12.5 }}>
+                {lang === "ko" ? "백지복습" : "Recall"}
+              </T>
+            </Pressable>
+          </>
+        )}
+      </View>
+    </View>
+  );
+
+  // Ultra-clean Header (Always visible & predictable — never disappears randomly!)
+  const header = (
     <View style={[styles.header, { paddingTop: insets.top, height: headerH, borderBottomColor: c.line }]}>
       {Platform.OS === "ios" ? <BlurView intensity={70} tint={c.isDark ? "dark" : "light"} style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, glassSurface(c)]} />}
       <IconButton name="chevron-back" label="서재" onPress={() => router.back()} />
@@ -1119,6 +1236,8 @@ export default function Reader() {
                 select();
                 setView(v);
                 setActive(null);
+                setFilmstripOpen(false);
+                if (v === "bilingual" && snap !== "closed") sheet.current?.snap("closed");
               }}
               options={[
                 { key: "original", label: lang === "ko" ? "원문" : "PDF", icon: "document-outline" },
@@ -1350,21 +1469,23 @@ export default function Reader() {
     );
   }
 
-  // ---------- Mobile Layout ----------
+  // ---------- Mobile Layout (Rock-solid iOS Column: ScrollArea + Fixed Docked Bottom Toolbar) ----------
   return (
     <View style={{ flex: 1, minHeight: 0, backgroundColor: c.bg }}>
-      {view === "original" ? original : bilingual}
-      {header}
-      {drawToolbar}
-      {filmstrip}
-      {navPill}
-      <BottomSheet ref={sheet} peek={PEEK} header={sheetHeader} onSnap={setSnap}>
+      <View style={{ flex: 1, minHeight: 0, position: "relative" }}>
+        {view === "original" ? original : bilingual}
+        {header}
+        {drawToolbar}
+        {filmstrip}
+      </View>
+      {mobileDockBar}
+      <BottomSheet ref={sheet} initialSnap="closed" peek={PEEK} header={sheetHeader} onSnap={setSnap}>
         <ScrollView
           style={{ flex: 1 }}
           nestedScrollEnabled
           contentContainerStyle={{
             paddingHorizontal: space.lg,
-            paddingBottom: (snap === "half" ? Math.round(height * 0.42) : 0) + insets.bottom + space.xxl + 32,
+            paddingBottom: (snap === "half" ? Math.round(height * 0.36) : 0) + insets.bottom + space.xxl + 32,
           }}
         >
           {body}
@@ -1434,7 +1555,18 @@ const styles = StyleSheet.create({
   navPill: { position: "absolute", alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 2, paddingHorizontal: 6, paddingVertical: 4, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, zIndex: 8 },
   pageJumpBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 6 },
   vSep: { width: 1, height: 18, marginHorizontal: 4 },
-  openTutorBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, height: 30, borderRadius: radius.pill, marginRight: 2 },
+  mobileDock: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 10,
+    paddingTop: 7,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    zIndex: 12,
+  },
+  dockGroup: { flexDirection: "row", alignItems: "center", gap: 2 },
+  dockPagePill: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, height: 30, borderRadius: 9 },
+  dockPrimaryBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 11, height: 32, borderRadius: 10, marginLeft: 3 },
   zoomResetPill: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, height: 28, borderRadius: radius.pill, marginHorizontal: 2 },
   drawBar: {
     position: "absolute",

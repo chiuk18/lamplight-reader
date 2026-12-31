@@ -12,103 +12,199 @@ export interface BottomSheetHandle {
 const touchNone = Platform.OS === "web" ? ({ touchAction: "none" } as unknown as ViewStyle) : null;
 
 /**
- * A sheet that rests over the page. Supports 4 positions: closed, peek, half, and full.
- * Works smoothly via touch drag (including iOS Safari with touch-action: none) AND tap/buttons.
+ * Deterministic, Apple-style Bottom Sheet.
+ * - Never jumps on viewport address-bar jitter or fights user gestures.
+ * - Starts at `initialSnap` (default "closed") and only moves when the user explicitly drags the handle or taps a button.
+ * - Always provides clear expand/collapse and explicit close (✕) buttons for effortless 1-tap control.
  */
-export const BottomSheet = forwardRef<BottomSheetHandle, { peek: number; header: ReactNode; children: ReactNode; onSnap?: (s: SheetSnap) => void }>(function BottomSheet({ peek, header, children, onSnap }, ref) {
+export const BottomSheet = forwardRef<
+  BottomSheetHandle,
+  {
+    peek: number;
+    initialSnap?: SheetSnap;
+    header: ReactNode;
+    children: ReactNode;
+    onSnap?: (s: SheetSnap) => void;
+  }
+>(function BottomSheet({ peek, initialSnap = "closed", header, children, onSnap }, ref) {
   const c = useColors();
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const full = height - insets.top - 56;
+  const full = Math.max(320, height - insets.top - 52);
+
   const heights = useMemo(
-    () => ({ closed: 0, peek: peek + insets.bottom, half: Math.round(height * 0.56), full }),
+    () => ({
+      closed: 0,
+      peek: peek + insets.bottom,
+      half: Math.round(height * 0.62),
+      full,
+    }),
     [peek, insets.bottom, height, full],
   );
+
   const offsetFor = (s: SheetSnap) => full - heights[s];
-  const y = useRef(new Animated.Value(offsetFor("peek"))).current;
-  const [snap, setSnap] = useState<SheetSnap>("peek");
-  const startY = useRef(0);
-  const cur = useRef(offsetFor("peek"));
+  const [snap, setSnap] = useState<SheetSnap>(initialSnap);
+  const snapRef = useRef<SheetSnap>(initialSnap);
+  const y = useRef(new Animated.Value(offsetFor(initialSnap))).current;
+  const startY = useRef(offsetFor(initialSnap));
+  const cur = useRef(offsetFor(initialSnap));
+
   useEffect(() => {
-    const id = y.addListener(({ value }) => (cur.current = value));
+    const id = y.addListener(({ value }) => {
+      cur.current = value;
+    });
     return () => y.removeListener(id);
   }, [y]);
 
+  // Only reposition smoothly if window height changes meaningfully (e.g. device rotation)
+  const lastFull = useRef(full);
   useEffect(() => {
-    y.setValue(offsetFor(snap));
+    if (Math.abs(full - lastFull.current) < 40) return;
+    lastFull.current = full;
+    y.setValue(offsetFor(snapRef.current));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [heights]);
+  }, [full]);
 
   function go(s: SheetSnap) {
+    snapRef.current = s;
     setSnap(s);
     onSnap?.(s);
-    Animated.spring(y, { toValue: offsetFor(s), useNativeDriver: true, damping: 26, stiffness: 260, mass: 0.9 }).start();
+    Animated.spring(y, {
+      toValue: offsetFor(s),
+      useNativeDriver: true,
+      damping: 28,
+      stiffness: 280,
+      mass: 0.85,
+    }).start();
   }
+
   useImperativeHandle(ref, () => ({ snap: go }));
 
   const pan = useMemo(
     () =>
       PanResponder.create({
-        onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > 6,
+        onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > 10 && Math.abs(g.dy) > Math.abs(g.dx) * 1.4,
         onPanResponderGrant: () => {
           y.stopAnimation();
           startY.current = cur.current;
         },
-        onPanResponderMove: (_e, g) => y.setValue(Math.max(0, Math.min(full, startY.current + g.dy))),
+        onPanResponderMove: (_e, g) => {
+          y.setValue(Math.max(0, Math.min(full, startY.current + g.dy)));
+        },
         onPanResponderRelease: (_e, g) => {
-          const at = full - (startY.current + g.dy);
-          const options: SheetSnap[] = ["closed", "peek", "half", "full"];
-          let best: SheetSnap = "peek";
-          for (const o of options) {
-            if (Math.abs(heights[o] - at - g.vy * 120) < Math.abs(heights[best] - at - g.vy * 120)) best = o;
+          // Predictable, gentle threshold without erratic velocity overshoot
+          const draggedDown = g.dy > 55 || g.vy > 0.65;
+          const draggedUp = g.dy < -55 || g.vy < -0.65;
+          const curSnap = snapRef.current;
+
+          if (draggedDown) {
+            if (curSnap === "full") go("half");
+            else go("closed");
+            return;
           }
-          go(best);
+          if (draggedUp) {
+            if (curSnap === "closed" || curSnap === "peek") go("half");
+            else go("full");
+            return;
+          }
+          // Small unintentional jitter -> snap right back to where user was
+          go(curSnap);
         },
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [heights, full],
   );
 
-  // Cycle peek -> half -> full -> peek on handle tap so full-screen is always reachable
-  const nextTap: SheetSnap = snap === "peek" ? "half" : snap === "half" ? "full" : "peek";
-  const tapLabel = snap === "full" ? "설명 접기" : "설명 펼치기";
+  const isClosed = snap === "closed";
 
   return (
-    <Animated.View
-      pointerEvents={snap === "closed" ? "none" : "auto"}
-      style={[styles.sheet, elevation(c, 3), { height: full, backgroundColor: c.surface, borderTopColor: c.line, transform: [{ translateY: y }] }]}
-    >
-      <View {...pan.panHandlers} style={touchNone}>
-        <View style={styles.handleBar}>
-          <View style={{ width: 56 }} />
-          <Pressable accessibilityRole="button" accessibilityLabel={tapLabel} onPress={() => go(nextTap)} style={[styles.handleArea, cursorPointer]}>
-            <View style={[styles.handle, { backgroundColor: c.lineStrong }]} />
-          </Pressable>
-          <View style={styles.handleBtns}>
-            {snap !== "full" && (
-              <Pressable accessibilityRole="button" accessibilityLabel="전체로 펼치기" hitSlop={8} onPress={() => go(snap === "peek" ? "half" : "full")} style={[styles.miniBtn, cursorPointer]}>
-                <Icon name="chevron-up" size={16} color={c.muted} />
+    <>
+      {/* Subtle scrim when sheet is open so tapping outside closes it predictably (just like iOS sheets!) */}
+      {!isClosed && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="해설 시트 닫기"
+          onPress={() => go("closed")}
+          style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim, zIndex: 14 }]}
+        />
+      )}
+
+      <Animated.View
+        pointerEvents={isClosed ? "none" : "auto"}
+        style={[
+          styles.sheet,
+          elevation(c, 3),
+          {
+            height: full,
+            backgroundColor: c.surface,
+            borderTopColor: c.line,
+            opacity: isClosed ? 0 : 1,
+            transform: [{ translateY: y }],
+          },
+        ]}
+      >
+        <View {...pan.panHandlers} style={touchNone}>
+          <View style={styles.handleBar}>
+            <View style={{ width: 64 }} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={snap === "full" ? "절반 크기로" : "전체로 펼치기"}
+              onPress={() => go(snap === "full" ? "half" : "full")}
+              style={[styles.handleArea, cursorPointer]}
+            >
+              <View style={[styles.handle, { backgroundColor: c.lineStrong }]} />
+            </Pressable>
+            <View style={styles.handleBtns}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={snap === "full" ? "절반 크기" : "전체로 펼치기"}
+                hitSlop={8}
+                onPress={() => go(snap === "full" ? "half" : "full")}
+                style={[styles.miniBtn, cursorPointer, { backgroundColor: c.surface2 }]}
+              >
+                <Icon name={snap === "full" ? "chevron-down" : "chevron-up"} size={15} color={c.ink2} />
               </Pressable>
-            )}
-            {snap !== "peek" && (
-              <Pressable accessibilityRole="button" accessibilityLabel="미리보기로 접기" hitSlop={8} onPress={() => go("peek")} style={[styles.miniBtn, cursorPointer]}>
-                <Icon name="chevron-down" size={16} color={c.muted} />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="닫기"
+                hitSlop={8}
+                onPress={() => go("closed")}
+                style={[styles.miniBtn, cursorPointer, { backgroundColor: c.surface2 }]}
+              >
+                <Icon name="close" size={15} color={c.ink2} />
               </Pressable>
-            )}
+            </View>
           </View>
+          {header}
         </View>
-        {header}
-      </View>
-      <View style={{ flex: 1, minHeight: 0 }}>{children}</View>
-    </Animated.View>
+        <View style={{ flex: 1, minHeight: 0 }}>{children}</View>
+      </Animated.View>
+    </>
   );
 });
 
 const styles = StyleSheet.create({
-  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, zIndex: 15, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, borderTopWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
-  handleBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space.md, paddingTop: 5, paddingBottom: 2 },
+  sheet: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 15,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    overflow: "hidden",
+  },
+  handleBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: space.md,
+    paddingTop: 6,
+    paddingBottom: 2,
+  },
   handleArea: { flex: 1, alignItems: "center", paddingVertical: 8 },
   handle: { width: 36, height: 4.5, borderRadius: 3 },
-  handleBtns: { width: 56, flexDirection: "row", justifyContent: "flex-end", gap: 4 },
-  miniBtn: { width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center" },
+  handleBtns: { width: 64, flexDirection: "row", justifyContent: "flex-end", gap: 6 },
+  miniBtn: { width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center" },
 });

@@ -46,7 +46,7 @@ export default function Welcome() {
         </T>
       </View>
 
-      <View style={[styles.tutorHint, { backgroundColor: c.surface2, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: c.brand }]}>
+      <View style={[styles.tutorHint, { backgroundColor: c.surface2, borderColor: c.line }]}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
           <Icon name="bulb-outline" size={14} color={c.brand} />
           <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold }}>

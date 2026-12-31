@@ -239,8 +239,6 @@ export function ExplanationBody({
                   {
                     backgroundColor: bg,
                     borderColor: border,
-                    borderLeftWidth: 3,
-                    borderLeftColor: ink,
                   },
                 ]}
               >
@@ -283,7 +281,7 @@ export function ExplanationBody({
 
           {/* Visual / Chart / Diagram Breakdown Card */}
           {!!data.visualGuide && (
-            <View style={[styles.calloutCard, { backgroundColor: c.surface2, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: visualInk }]}>
+            <View style={[styles.calloutCard, { backgroundColor: c.surface2, borderColor: c.line }]}>
               <View style={styles.secHead}>
                 <Icon name="analytics-outline" size={14} color={visualInk} />
                 <T v="caption" color={visualInk} style={{ fontFamily: font.semibold }}>
@@ -296,7 +294,7 @@ export function ExplanationBody({
 
           {/* Hidden Logic & Inference Card */}
           {!!data.hiddenLogic && (
-            <View style={[styles.calloutCard, { backgroundColor: c.surface2, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: logicInk }]}>
+            <View style={[styles.calloutCard, { backgroundColor: c.surface2, borderColor: c.line }]}>
               <View style={styles.secHead}>
                 <Icon name="git-network-outline" size={14} color={logicInk} />
                 <T v="caption" color={logicInk} style={{ fontFamily: font.semibold }}>
@@ -309,7 +307,7 @@ export function ExplanationBody({
 
           {/* Formula & Calculation Steps Card */}
           {!!data.formulaSteps && (
-            <View style={[styles.calloutCard, { backgroundColor: c.surface2, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: formulaInk }]}>
+            <View style={[styles.calloutCard, { backgroundColor: c.surface2, borderColor: c.line }]}>
               <View style={styles.secHead}>
                 <Icon name="calculator-outline" size={14} color={formulaInk} />
                 <T v="caption" color={formulaInk} style={{ fontFamily: font.semibold }}>
@@ -322,7 +320,7 @@ export function ExplanationBody({
 
           {/* Exam / High-Yield Takeaway Banner */}
           {!!data.examPoint && (
-            <View style={[styles.calloutCard, { backgroundColor: examBg, borderColor: examBorder, borderLeftWidth: 3, borderLeftColor: examInk }]}>
+            <View style={[styles.calloutCard, { backgroundColor: examBg, borderColor: examBorder }]}>
               <View style={styles.secHead}>
                 <Icon name="flag-outline" size={14} color={examInk} />
                 <T v="caption" color={examInk} style={{ fontFamily: font.semibold }}>
@@ -357,7 +355,7 @@ export function ExplanationBody({
 
           {/* Everyday Analogy Card */}
           {!!data.example && (
-            <View style={[styles.calloutCard, { backgroundColor: c.surface2, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: c.brand }]}>
+            <View style={[styles.calloutCard, { backgroundColor: c.surface2, borderColor: c.line }]}>
               <View style={styles.secHead}>
                 <Icon name="sparkles" size={14} color={c.brand} />
                 <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold }}>
