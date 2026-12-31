@@ -778,68 +778,74 @@ export default function Reader() {
   // 2) Full-Paper / Full-Slide Bilingual Translation & Tutor Commentary View
   const bilingualHeaderBar = (
     <View style={[styles.biToolbar, { backgroundColor: c.surface, borderColor: c.line }]}>
-      <Segmented<BilingualDisplay>
-        value={bilingualDisplay}
-        onChange={(v) => {
-          select();
-          setBilingualDisplay(v);
-        }}
-        options={[
-          { key: "both", label: lang === "ko" ? "영·한 대조" : "Bilingual" },
-          { key: "ko", label: lang === "ko" ? "한국어만" : "Korean" },
-          { key: "en", label: lang === "ko" ? "원문만" : "English" },
-        ]}
-      />
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Pressable
-          onPress={() => {
-            tap();
-            setTranscriptOpen(true);
-          }}
-          style={({ pressed }) => [
-            styles.explainToggle,
-            cursorPointer,
-            {
-              backgroundColor: (matchedTranscript?.examCount ?? 0) > 0 ? (c.isDark ? "#2A151B" : "#FFF1F2") : c.surface2,
-              borderColor: (matchedTranscript?.examCount ?? 0) > 0 ? (c.isDark ? "#881337" : "#FECDD3") : c.line,
-              opacity: pressed ? 0.75 : 1,
-            },
-          ]}
-        >
-          <Icon
-            name="mic-outline"
-            size={14}
-            color={(matchedTranscript?.examCount ?? 0) > 0 ? (c.isDark ? "#FDA4AF" : "#BE123C") : c.muted}
-          />
-          <T
-            v="caption"
-            color={(matchedTranscript?.examCount ?? 0) > 0 ? (c.isDark ? "#FDA4AF" : "#BE123C") : c.muted}
-            style={{ fontFamily: font.semibold }}
-          >
-            {matchedTranscript ? `시험 유력 ${matchedTranscript.examCount}` : "대본"}
-          </T>
-        </Pressable>
-        <Pressable
-          onPress={() => {
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ flexGrow: 1, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm }}
+      >
+        <Segmented<BilingualDisplay>
+          value={bilingualDisplay}
+          onChange={(v) => {
             select();
-            setShowTutorInBilingual((v) => !v);
+            setBilingualDisplay(v);
           }}
-          style={({ pressed }) => [
-            styles.explainToggle,
-            cursorPointer,
-            {
-              backgroundColor: showTutorInBilingual ? c.brandSoft : c.surface2,
-              borderColor: showTutorInBilingual ? c.brandBorder : c.line,
-              opacity: pressed ? 0.75 : 1,
-            },
+          options={[
+            { key: "both", label: lang === "ko" ? "영·한" : "Both" },
+            { key: "ko", label: lang === "ko" ? "한국어" : "KO" },
+            { key: "en", label: lang === "ko" ? "원문" : "EN" },
           ]}
-        >
-          <Icon name={showTutorInBilingual ? "bulb" : "bulb-outline"} size={14} color={showTutorInBilingual ? c.brandInk : c.muted} />
-          <T v="caption" color={showTutorInBilingual ? c.brandInk : c.muted}>
-            {lang === "ko" ? "과외 해설" : "Notes"}
-          </T>
-        </Pressable>
-      </View>
+        />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Pressable
+            onPress={() => {
+              tap();
+              setTranscriptOpen(true);
+            }}
+            style={({ pressed }) => [
+              styles.explainToggle,
+              cursorPointer,
+              {
+                backgroundColor: (matchedTranscript?.examCount ?? 0) > 0 ? c.dangerSoft : c.surface2,
+                borderColor: (matchedTranscript?.examCount ?? 0) > 0 ? "rgba(255,59,48,0.24)" : c.line,
+                opacity: pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <Icon
+              name="mic-outline"
+              size={13}
+              color={(matchedTranscript?.examCount ?? 0) > 0 ? c.danger : c.muted}
+            />
+            <T
+              v="caption"
+              color={(matchedTranscript?.examCount ?? 0) > 0 ? c.danger : c.muted}
+              style={{ fontFamily: font.semibold }}
+            >
+              {matchedTranscript ? `시험 ${matchedTranscript.examCount}` : "대본"}
+            </T>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              select();
+              setShowTutorInBilingual((v) => !v);
+            }}
+            style={({ pressed }) => [
+              styles.explainToggle,
+              cursorPointer,
+              {
+                backgroundColor: showTutorInBilingual ? c.brandSoft : c.surface2,
+                borderColor: showTutorInBilingual ? c.brandBorder : c.line,
+                opacity: pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <Icon name={showTutorInBilingual ? "bulb" : "bulb-outline"} size={13} color={showTutorInBilingual ? c.brandInk : c.muted} />
+            <T v="caption" color={showTutorInBilingual ? c.brandInk : c.muted} style={{ fontFamily: font.semibold }}>
+              {lang === "ko" ? "해설" : "Notes"}
+            </T>
+          </Pressable>
+        </View>
+      </ScrollView>
     </View>
   );
 
