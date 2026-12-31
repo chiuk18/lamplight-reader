@@ -97,6 +97,8 @@ function MarkedEnglish({
  */
 export const BilingualPage = memo(function BilingualPage({
   pageNo,
+  totalPages = 1,
+  slideTitle,
   docKind = "paper",
   image,
   aspectRatio = 1.333,
@@ -122,6 +124,8 @@ export const BilingualPage = memo(function BilingualPage({
   highlightIndex,
 }: {
   pageNo: number;
+  totalPages?: number;
+  slideTitle?: string;
   docKind?: DocKind;
   image?: number | { uri: string };
   aspectRatio?: number;
@@ -162,20 +166,40 @@ export const BilingualPage = memo(function BilingualPage({
   const keyCueInk = c.isDark ? "#FF9F0A" : "#C96A00";
 
   const importantCues = transcriptCues.filter((x) => x.level === "exam" || x.level === "key");
+  const hasExamCue = importantCues.some((x) => x.level === "exam");
+  const headingTitle = slideTitle || paras.find((p) => p.heading)?.text || "";
 
   return (
-    <View style={styles.page}>
-      {/* Editorial Page / Slide Marker */}
-      <View style={styles.pageDivider}>
-        <View style={[styles.rule, { backgroundColor: c.line }]} />
-        <View style={[styles.pagePill, { backgroundColor: c.surface, borderColor: c.line }]}>
-          {bookmarked && <Icon name="bookmark" size={11} color={c.brand} />}
-          <Icon name={isSlide ? "easel-outline" : "document-text-outline"} size={11} color={c.muted} />
-          <T v="caption" color={c.muted}>
-            {isSlide ? `SLIDE ${pageNo}` : `PAGE ${pageNo}`}
-          </T>
+    <View style={[styles.page, pageNo > 1 && { paddingTop: space.md }]}>
+      {/* Unmistakable Apple Slide / Page Section Header Banner */}
+      <View style={[styles.slideBanner, { backgroundColor: c.surface, borderColor: c.line }, elevation(c, 1)]}>
+        <View style={styles.slideBannerTop}>
+          <View style={[styles.slideNumBadge, { backgroundColor: c.brand }]}>
+            <Icon name={isSlide ? "easel" : "document-text"} size={11} color="#FFFFFF" />
+            <T v="caption" color="#FFFFFF" style={{ fontFamily: font.bold, fontSize: 11.5 }}>
+              {isSlide ? `SLIDE ${pageNo}` : `PAGE ${pageNo}`}
+              {totalPages > 1 ? ` / ${totalPages}` : ""}
+            </T>
+          </View>
+          {hasExamCue && (
+            <Pressable
+              onPress={onOpenTranscript}
+              style={[styles.slideExamBadge, cursorPointer, { backgroundColor: examBg, borderColor: examBorder }]}
+            >
+              <Icon name="flame" size={11} color={examInk} />
+              <T v="caption" color={examInk} style={{ fontFamily: font.semibold, fontSize: 11 }}>
+                시험 출제 유력
+              </T>
+            </Pressable>
+          )}
+          <View style={{ flex: 1 }} />
+          {bookmarked && <Icon name="bookmark" size={14} color={c.brand} />}
         </View>
-        <View style={[styles.rule, { backgroundColor: c.line }]} />
+        {!!headingTitle && (
+          <T v="h2" numberOfLines={2} style={{ fontSize: 17, lineHeight: 23 }}>
+            {headingTitle}
+          </T>
+        )}
       </View>
 
       {/* Slide Visual Card + Diagram/Inference Breakdown + Matched Professor Transcript Signals */}
@@ -517,9 +541,16 @@ export const BilingualPage = memo(function BilingualPage({
 
 const styles = StyleSheet.create({
   page: { paddingHorizontal: space.lg, gap: space.md, paddingBottom: space.md },
-  pageDivider: { flexDirection: "row", alignItems: "center", gap: space.md, marginTop: space.md, marginBottom: space.xs },
-  rule: { flex: 1, height: StyleSheet.hairlineWidth },
-  pagePill: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },
+  slideBanner: {
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: space.md,
+    paddingVertical: 12,
+    gap: 6,
+  },
+  slideBannerTop: { flexDirection: "row", alignItems: "center", gap: 6 },
+  slideNumBadge: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill },
+  slideExamBadge: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 3.5, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },
   emptyCard: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, alignItems: "center" },
   headingWrap: { paddingHorizontal: 4, paddingTop: space.md, paddingBottom: space.xs, gap: 4 },
   card: { borderRadius: radius.lg, padding: space.lg, gap: space.md },

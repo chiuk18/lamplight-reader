@@ -82,6 +82,7 @@ export default function Reader() {
   const [view, setView] = useState<View_>(initialMode === "bilingual" ? "bilingual" : "original");
   const [bilingualDisplay, setBilingualDisplay] = useState<BilingualDisplay>("both");
   const [showTutorInBilingual, setShowTutorInBilingual] = useState(true);
+  const [biPaged, setBiPaged] = useState(true);
 
   const [cache, setCache] = useState<Record<string, Entry>>({});
   const [transCache, setTransCache] = useState<Record<string, TransEntry>>({});
@@ -249,11 +250,15 @@ export default function Reader() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, page, lang, pages.length, docKind]);
 
+  const isBiPaged = docKind === "slide" && biPaged;
+
   const scrollToPageIndex = useCallback(
     (p: number, animated: boolean) => {
       const idx = Math.max(0, Math.min(pages.length - 1, p - 1));
       if (view === "original") {
         origList.current?.scrollToIndex({ index: idx, animated, viewOffset: headerH + space.md });
+      } else if (isBiPaged) {
+        biScroll.current?.scrollTo({ y: 0, animated: false });
       } else {
         const y = biPageY.current[p];
         if (typeof y === "number") {
@@ -261,7 +266,7 @@ export default function Reader() {
         }
       }
     },
-    [pages.length, view, headerH],
+    [pages.length, view, headerH, isBiPaged],
   );
 
   useEffect(() => {
@@ -526,32 +531,62 @@ export default function Reader() {
     </Pressable>
   );
 
+  const slideTitleFor = (pNo: number) => {
+    const sec = docMap?.outline.find((s) => s.page === pNo)?.heading;
+    if (sec) return sec;
+    return paras[pNo - 1]?.find((p) => p.heading)?.text ?? "";
+  };
+
   const renderPageCanvas = (item: PageData) => {
+    const sTitle = slideTitleFor(item.pageNo);
+    const hasExam = (matchedTranscript?.byPage[item.pageNo] ?? []).some((x) => x.level === "exam");
     const canvas = (
-      <PageCanvas
-        page={item}
-        width={pageWidth}
-        lang={lang}
-        tint={prefs.pdfTint}
-        bookmarked={bookmarks.includes(item.pageNo)}
-        searchQuery={searchQuery}
-        highlights={hlFor(item.pageNo)}
-        active={item.pageNo === page ? active : null}
-        strokes={strokesByPage[item.pageNo] ?? []}
-        drawTool={drawTool}
-        drawColor={drawColor}
-        onAddStroke={(stroke) => {
-          if (!id) return;
-          setStrokesByPage(addPageStroke(id, item.pageNo, stroke));
-        }}
-        onSnip={(res) => handleSnip(item.pageNo, res)}
-        onPressHighlight={(i) => {
-          tap();
-          if (item.pageNo !== page) setPage(item.pageNo);
-          setActive(i);
-        }}
-        onSaveCard={handleSaveHighlightCard}
-      />
+      <View style={{ alignItems: "center", gap: 6 }}>
+        <View style={[styles.origSlideLabel, { width: Math.min(pageWidth, centerAvailW - space.md * 2) }]}>
+          <View style={[styles.origSlideBadge, { backgroundColor: c.brandSoft }]}>
+            <T v="caption" color={c.brandInk} style={{ fontFamily: font.bold, fontSize: 11 }}>
+              {docKind === "slide" ? `SLIDE ${item.pageNo}` : `PAGE ${item.pageNo}`} / {pages.length}
+            </T>
+          </View>
+          {!!sTitle && (
+            <T v="caption" color={c.ink2} numberOfLines={1} style={{ flex: 1, fontFamily: font.medium }}>
+              {sTitle}
+            </T>
+          )}
+          {hasExam && (
+            <View style={[styles.origExamDotPill, { backgroundColor: c.dangerSoft }]}>
+              <Icon name="flame" size={10} color={c.danger} />
+              <T v="caption" color={c.danger} style={{ fontSize: 10.5, fontFamily: font.semibold }}>
+                시험 유력
+              </T>
+            </View>
+          )}
+        </View>
+        <PageCanvas
+          page={item}
+          width={pageWidth}
+          lang={lang}
+          tint={prefs.pdfTint}
+          bookmarked={bookmarks.includes(item.pageNo)}
+          searchQuery={searchQuery}
+          highlights={hlFor(item.pageNo)}
+          active={item.pageNo === page ? active : null}
+          strokes={strokesByPage[item.pageNo] ?? []}
+          drawTool={drawTool}
+          drawColor={drawColor}
+          onAddStroke={(stroke) => {
+            if (!id) return;
+            setStrokesByPage(addPageStroke(id, item.pageNo, stroke));
+          }}
+          onSnip={(res) => handleSnip(item.pageNo, res)}
+          onPressHighlight={(i) => {
+            tap();
+            if (item.pageNo !== page) setPage(item.pageNo);
+            setActive(i);
+          }}
+          onSaveCard={handleSaveHighlightCard}
+        />
+      </View>
     );
     // On Web, the outer FlatList/ScrollView scrolls natively in 2D (both X & Y) for true diagonal panning.
     if (Platform.OS === "web" || zoom <= 1) return canvas;
@@ -808,22 +843,75 @@ export default function Reader() {
     </View>
   );
 
+  const slideSwitcherStrip = docKind === "slide" && pages.length > 1 && (
+    <View style={[styles.slideStripBar, { backgroundColor: c.surface, borderColor: c.line }]}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: "center" }}>
+        {pages.map((p) => {
+          const on = p.pageNo === page;
+          const hasExam = (matchedTranscript?.byPage[p.pageNo] ?? []).some((x) => x.level === "exam");
+          return (
+            <Pressable
+              key={p.pageNo}
+              onPress={() => goTo(p.pageNo)}
+              style={({ pressed }) => [
+                styles.slideStripChip,
+                cursorPointer,
+                {
+                  backgroundColor: on ? c.brand : c.surface2,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+            >
+              <T v="caption" color={on ? "#FFFFFF" : c.ink} style={{ fontFamily: on ? font.bold : font.medium, fontSize: 12.5 }}>
+                슬라이드 {p.pageNo}
+              </T>
+              {hasExam && <View style={[styles.stripExamDot, { borderColor: on ? c.brand : c.surface2 }]} />}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      <Pressable
+        onPress={() => {
+          select();
+          setBiPaged((v) => !v);
+        }}
+        style={[
+          styles.pagedModeBtn,
+          cursorPointer,
+          { backgroundColor: c.surface2, borderColor: c.line },
+        ]}
+      >
+        <Icon name={biPaged ? "albums-outline" : "list-outline"} size={13} color={c.brandInk} />
+        <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold, fontSize: 11.5 }}>
+          {biPaged ? "한 장씩" : "전체"}
+        </T>
+      </Pressable>
+    </View>
+  );
+
+  const visibleBiPages = isBiPaged ? [pages[Math.max(0, Math.min(pages.length - 1, page - 1))]] : pages;
+  const nextSlideTitle = page < pages.length ? slideTitleFor(page + 1) : "";
+
   const bilingual = (
     <ScrollView
-      key="bilingual-scroll"
+      key={isBiPaged ? `bilingual-slide-${page}` : "bilingual-scroll"}
       ref={biScroll}
       style={{ flex: 1 }}
       scrollEventThrottle={120}
       keyboardDismissMode="on-drag"
-      onScroll={(e) => {
-        const sy = e.nativeEvent.contentOffset.y + headerH + 140;
-        let current = 1;
-        for (const p of pages) {
-          const y = biPageY.current[p.pageNo];
-          if (typeof y === "number" && y <= sy) current = p.pageNo;
-        }
-        if (current !== page) setPage(current);
-      }}
+      onScroll={
+        isBiPaged
+          ? undefined
+          : (e) => {
+              const sy = e.nativeEvent.contentOffset.y + headerH + 140;
+              let current = 1;
+              for (const p of pages) {
+                const y = biPageY.current[p.pageNo];
+                if (typeof y === "number" && y <= sy) current = p.pageNo;
+              }
+              if (current !== page) setPage(current);
+            }
+      }
       contentContainerStyle={{
         paddingTop: headerH + space.md,
         paddingBottom: wide ? 110 : space.xxl,
@@ -832,8 +920,11 @@ export default function Reader() {
         width: "100%",
       }}
     >
-      <View style={{ paddingHorizontal: space.lg, marginBottom: space.xs }}>{bilingualHeaderBar}</View>
-      {pages.map((item) => {
+      <View style={{ paddingHorizontal: space.lg, gap: space.sm, marginBottom: space.xs }}>
+        {bilingualHeaderBar}
+        {slideSwitcherStrip}
+      </View>
+      {visibleBiPages.map((item) => {
         const te = transCache[key(item.pageNo, lang)];
         const ex = cache[key(item.pageNo, lang)]?.data ?? null;
         return (
@@ -845,6 +936,8 @@ export default function Reader() {
           >
             <BilingualPage
               pageNo={item.pageNo}
+              totalPages={pages.length}
+              slideTitle={slideTitleFor(item.pageNo)}
               docKind={docKind}
               image={item.image}
               aspectRatio={item.height ? item.width / item.height : 1.333}
@@ -890,7 +983,59 @@ export default function Reader() {
           </View>
         );
       })}
-      <View style={{ paddingHorizontal: space.lg }}>{reviewCard}</View>
+
+      {/* Prev / Next Slide Navigation Footer in Single-Slide Mode */}
+      {isBiPaged && pages.length > 1 && (
+        <View style={styles.biSlideFooter}>
+          <Pressable
+            disabled={page <= 1}
+            onPress={() => goTo(page - 1)}
+            style={({ pressed }) => [
+              styles.biSlideNavBtn,
+              cursorPointer,
+              {
+                backgroundColor: c.surface,
+                borderColor: c.line,
+                opacity: page <= 1 ? 0.38 : pressed ? 0.78 : 1,
+              },
+            ]}
+          >
+            <Icon name="chevron-back" size={16} color={c.ink} />
+            <T v="caption" color={c.ink} style={{ fontFamily: font.semibold }}>
+              이전 슬라이드
+            </T>
+          </Pressable>
+
+          <Pressable
+            disabled={page >= pages.length}
+            onPress={() => goTo(page + 1)}
+            style={({ pressed }) => [
+              styles.biSlideNavBtn,
+              styles.biSlideNextBtn,
+              cursorPointer,
+              {
+                backgroundColor: page >= pages.length ? c.surface2 : c.brand,
+                borderColor: page >= pages.length ? c.line : c.brand,
+                opacity: page >= pages.length ? 0.45 : pressed ? 0.84 : 1,
+              },
+            ]}
+          >
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T v="caption" color={page >= pages.length ? c.muted : "#FFFFFF"} style={{ fontFamily: font.bold, fontSize: 12.5 }} numberOfLines={1}>
+                {page >= pages.length ? "마지막 슬라이드예요" : `다음: 슬라이드 ${page + 1}`}
+              </T>
+              {!!nextSlideTitle && (
+                <T v="caption" color="rgba(255,255,255,0.85)" style={{ fontSize: 11 }} numberOfLines={1}>
+                  {nextSlideTitle}
+                </T>
+              )}
+            </View>
+            <Icon name="chevron-forward" size={16} color={page >= pages.length ? c.muted : "#FFFFFF"} />
+          </Pressable>
+        </View>
+      )}
+
+      {(!isBiPaged || page === pages.length) && <View style={{ paddingHorizontal: space.lg }}>{reviewCard}</View>}
     </ScrollView>
   );
 
@@ -1604,4 +1749,53 @@ const styles = StyleSheet.create({
   toolsHead: { flexDirection: "row", alignItems: "center", gap: space.sm },
   toolsGrid: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   toolTile: { width: "31%", flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 14, borderRadius: radius.md },
+  origSlideLabel: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 2 },
+  origSlideBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill },
+  origExamDotPill: { flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 7, paddingVertical: 2.5, borderRadius: radius.pill },
+  slideStripBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  slideStripChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 10,
+    position: "relative",
+  },
+  stripExamDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#FF3B30" },
+  pagedModeBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: 9,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  biSlideFooter: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: space.sm,
+    paddingHorizontal: space.lg,
+    paddingTop: space.xs,
+    paddingBottom: space.md,
+  },
+  biSlideNavBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  biSlideNextBtn: { flex: 1, justifyContent: "space-between" },
 });
