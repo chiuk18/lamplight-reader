@@ -1,14 +1,18 @@
 import { Image } from "expo-image";
 import { memo, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { findPhrase } from "../../supabase/functions/_shared/highlights.ts";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import Svg, { Polyline } from "react-native-svg";
+import { findPhrase, rectsForPhrase } from "../../supabase/functions/_shared/highlights.ts";
 import type { Paragraph } from "../../supabase/functions/_shared/paragraphs.ts";
-import type { DocKind, Highlight, Lang, PageExplanation, PageTranslation } from "../../supabase/functions/_shared/types.ts";
+import type { DocKind, Highlight, Lang, PageExplanation, PageTranslation, TextItem } from "../../supabase/functions/_shared/types.ts";
+import type { InkStroke } from "../lib/annotations";
 import type { ReaderPrefs } from "../lib/readerPrefs";
 import type { TranscriptCue } from "../lib/transcript";
 import { elevation, font, HL, radius, space, useColors } from "../theme";
 import { MarkdownText } from "./MarkdownText";
 import { Chip, cursorPointer, Icon, Skeleton, T } from "./ui";
+
+const blend = Platform.OS === "web" ? ({ mixBlendMode: "multiply" } as object) : null;
 
 export type BilingualDisplay = "both" | "ko" | "en";
 
@@ -101,6 +105,8 @@ export const BilingualPage = memo(function BilingualPage({
   slideTitle,
   docKind = "paper",
   image,
+  pageItems = [],
+  strokes = [],
   aspectRatio = 1.333,
   explanation,
   transcriptCues = [],
@@ -128,6 +134,8 @@ export const BilingualPage = memo(function BilingualPage({
   slideTitle?: string;
   docKind?: DocKind;
   image?: number | { uri: string };
+  pageItems?: TextItem[];
+  strokes?: InkStroke[];
   aspectRatio?: number;
   explanation?: PageExplanation | null;
   transcriptCues?: TranscriptCue[];
@@ -152,6 +160,7 @@ export const BilingualPage = memo(function BilingualPage({
 }) {
   const c = useColors();
   const [selectedHl, setSelectedHl] = useState<{ paraIdx: number; hl: Highlight } | null>(null);
+  const [slideActiveHl, setSlideActiveHl] = useState<number | null>(null);
   const koSize = prefs.fontSize;
   const koLine = Math.round(prefs.fontSize * Math.max(1.68, prefs.lineScale));
   const koFamily = font.regular;
@@ -168,6 +177,11 @@ export const BilingualPage = memo(function BilingualPage({
   const importantCues = transcriptCues.filter((x) => x.level === "exam" || x.level === "key");
   const hasExamCue = importantCues.some((x) => x.level === "exam");
   const headingTitle = slideTitle || paras.find((p) => p.heading)?.text || "";
+  const slideBoxes = useMemo(
+    () => (isSlide && pageItems.length ? highlights.map((h) => rectsForPhrase(pageItems, h.phrase)) : []),
+    [isSlide, pageItems, highlights],
+  );
+  const activeSlideHighlight = slideActiveHl !== null ? highlights[slideActiveHl] ?? null : null;
 
   return (
     <View style={[styles.page, pageNo > 1 && { paddingTop: space.md }]}>
@@ -202,20 +216,125 @@ export const BilingualPage = memo(function BilingualPage({
         )}
       </View>
 
-      {/* Slide Visual Card (Crisp Slide Image + 1-Line Takeaway — compact so bilingual bullets are immediately visible!) */}
+      {/* Slide Visual Card (Crisp Slide Image + Tappable AI Highlights + Saved Ink Strokes + 1-Line Takeaway) */}
       {isSlide && !!image && (
         <View style={[styles.slideVisualCard, { backgroundColor: c.surface, borderColor: c.line }, elevation(c, 1)]}>
-          <Pressable onPress={onOpenOriginal} style={[styles.slideImgFrame, cursorPointer, { aspectRatio: Math.max(1.1, Math.min(2.1, aspectRatio)) }]}>
-            <Image source={image} style={StyleSheet.absoluteFill} contentFit="contain" pointerEvents="none" />
+          <View style={[styles.slideImgFrame, { aspectRatio: Math.max(1.1, Math.min(2.1, aspectRatio)) }]}>
+            <Pressable
+              onPress={slideActiveHl !== null ? () => setSlideActiveHl(null) : onOpenOriginal}
+              style={[StyleSheet.absoluteFill, cursorPointer]}
+            >
+              <Image source={image} style={StyleSheet.absoluteFill} contentFit="contain" pointerEvents="none" />
+            </Pressable>
+
+            {/* Saved user SVG Pen / Highlighter strokes */}
+            {strokes.length > 0 && (
+              <Svg viewBox="0 0 1000 1000" preserveAspectRatio="none" style={[StyleSheet.absoluteFill, { zIndex: 4 }]} pointerEvents="none">
+                {strokes.map((st) => (
+                  <Polyline
+                    key={st.id}
+                    points={st.points.map((p) => `${(p.x * 1000).toFixed(1)},${(p.y * 1000).toFixed(1)}`).join(" ")}
+                    fill="none"
+                    stroke={st.color}
+                    strokeWidth={st.tool === "highlighter" ? Math.max(14, st.width * 1000) : Math.max(3, st.width * 1000)}
+                    strokeOpacity={st.tool === "highlighter" ? 0.42 : 0.92}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                ))}
+              </Svg>
+            )}
+
+            {/* Tappable AI Key-Phrase Highlight Overlays (synced 1:1 with Original PDF!) */}
+            {slideBoxes.map((rects, i) =>
+              rects.map((r, j) => (
+                <Pressable
+                  key={`shl-${i}-${j}`}
+                  onPress={(e) => {
+                    e.stopPropagation?.();
+                    setSlideActiveHl((cur) => (cur === i ? null : i));
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={highlights[i].phrase}
+                  hitSlop={8}
+                  style={[
+                    blend,
+                    cursorPointer,
+                    {
+                      position: "absolute",
+                      zIndex: 6,
+                      left: `${Math.max(0, r.x * 100 - 0.5)}%`,
+                      top: `${Math.max(0, r.y * 100 - 0.4)}%`,
+                      width: `${Math.min(100, r.w * 100 + 1)}%`,
+                      height: `${Math.max(3.4, r.h * 100 + 0.8)}%`,
+                      borderRadius: 4,
+                      backgroundColor: HL[highlights[i].kind].fill + (slideActiveHl === i ? "C8" : "80"),
+                      borderBottomWidth: 1.5,
+                      borderBottomColor: HL[highlights[i].kind].ink,
+                    },
+                  ]}
+                />
+              )),
+            )}
+
             {onOpenOriginal && (
-              <View style={[styles.zoomBadge, { backgroundColor: "rgba(29,29,31,0.72)" }]}>
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation?.();
+                  onOpenOriginal();
+                }}
+                style={[styles.zoomBadge, cursorPointer, { backgroundColor: "rgba(29,29,31,0.74)", zIndex: 8 }]}
+              >
                 <Icon name="expand-outline" size={12} color="#FFF" />
                 <T v="caption" color="#FFF" style={{ fontSize: 11 }}>
                   {lang === "ko" ? "원문 확대·필기" : "Zoom & Draw"}
                 </T>
-              </View>
+              </Pressable>
             )}
-          </Pressable>
+          </View>
+
+          {/* Tapped Slide Image Highlight Explanation Card */}
+          {activeSlideHighlight && (
+            <View
+              style={[
+                styles.hlNoteBox,
+                {
+                  marginTop: 0,
+                  backgroundColor: c.surface2,
+                  borderColor: HL[activeSlideHighlight.kind].fill,
+                },
+              ]}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                <Chip
+                  text={`형광펜 · ${HL[activeSlideHighlight.kind][lang]}`}
+                  color={c.isDark ? HL[activeSlideHighlight.kind].darkInk : HL[activeSlideHighlight.kind].ink}
+                  bg={HL[activeSlideHighlight.kind].fill + (c.isDark ? "28" : "55")}
+                />
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Pressable
+                    onPress={() => onSaveCard(0, activeSlideHighlight.phrase, activeSlideHighlight.note)}
+                    hitSlop={6}
+                    style={[styles.miniPill, cursorPointer, { backgroundColor: c.brandSoft }]}
+                  >
+                    <Icon name="albums-outline" size={11} color={c.brandInk} />
+                    <T v="caption" color={c.brandInk} style={{ fontSize: 11 }}>
+                      + 카드
+                    </T>
+                  </Pressable>
+                  <Pressable onPress={() => setSlideActiveHl(null)} hitSlop={8} style={cursorPointer}>
+                    <Icon name="close" size={14} color={c.muted} />
+                  </Pressable>
+                </View>
+              </View>
+              <T v="caption" color={c.muted} style={{ fontFamily: font.serifItalic }}>
+                “{activeSlideHighlight.phrase}”
+              </T>
+              <T v="small" color={c.ink} style={{ lineHeight: 21 }}>
+                {activeSlideHighlight.note}
+              </T>
+            </View>
+          )}
 
           {/* Headline Gist (switches immediately between KO & EN when toggling 영·한 / 한국어 / 영어!) */}
           {!!explanation?.gist && (

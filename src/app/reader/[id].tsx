@@ -948,6 +948,8 @@ export default function Reader() {
               slideTitle={slideTitleFor(item.pageNo)}
               docKind={docKind}
               image={item.image}
+              pageItems={item.items}
+              strokes={strokesByPage[item.pageNo] ?? []}
               aspectRatio={item.height ? item.width / item.height : 1.333}
               explanation={ex}
               transcriptCues={matchedTranscript?.byPage[item.pageNo] ?? []}
