@@ -788,11 +788,13 @@ export default function Reader() {
           onChange={(v) => {
             select();
             setBilingualDisplay(v);
+            if (v === "en") setLang("en");
+            else if (lang !== "ko") setLang("ko");
           }}
           options={[
-            { key: "both", label: lang === "ko" ? "영·한" : "Both" },
-            { key: "ko", label: lang === "ko" ? "한국어" : "KO" },
-            { key: "en", label: lang === "ko" ? "원문" : "EN" },
+            { key: "both", label: "영·한" },
+            { key: "ko", label: "한국어" },
+            { key: "en", label: "영어" },
           ]}
         />
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>

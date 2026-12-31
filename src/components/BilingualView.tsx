@@ -202,7 +202,7 @@ export const BilingualPage = memo(function BilingualPage({
         )}
       </View>
 
-      {/* Slide Visual Card + Diagram/Inference Breakdown + Matched Professor Transcript Signals */}
+      {/* Slide Visual Card (Crisp Slide Image + 1-Line Takeaway — compact so bilingual bullets are immediately visible!) */}
       {isSlide && !!image && (
         <View style={[styles.slideVisualCard, { backgroundColor: c.surface, borderColor: c.line }, elevation(c, 1)]}>
           <Pressable onPress={onOpenOriginal} style={[styles.slideImgFrame, cursorPointer, { aspectRatio: Math.max(1.1, Math.min(2.1, aspectRatio)) }]}>
@@ -217,114 +217,15 @@ export const BilingualPage = memo(function BilingualPage({
             )}
           </Pressable>
 
-          {/* Headline Gist */}
+          {/* Headline Gist (switches immediately between KO & EN when toggling 영·한 / 한국어 / 영어!) */}
           {!!explanation?.gist && (
             <View style={{ gap: 4 }}>
               <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold, letterSpacing: 0.3 }}>
                 {lang === "ko" ? "핵심 한 줄 결론" : "SLIDE TAKEAWAY"}
               </T>
-              <T v="h2" style={{ fontSize: 16.5, lineHeight: 25 }}>
+              <T v="h2" style={{ fontSize: 16, lineHeight: 24 }}>
                 {explanation.gist}
               </T>
-            </View>
-          )}
-
-          {/* Professor Transcript Matched Cues (Crimson Exam-Likely vs Clean Accent Key Emphasis) */}
-          {showExplain && importantCues.length > 0 && (
-            <View style={{ gap: space.sm }}>
-              {importantCues.map((cue) => {
-                const isExam = cue.level === "exam";
-                const bg = isExam ? examBg : c.surface2;
-                const border = isExam ? examBorder : c.line;
-                const ink = isExam ? examInk : keyCueInk;
-                return (
-                  <Pressable
-                    key={cue.id}
-                    onPress={onOpenTranscript}
-                    style={[
-                      styles.insightBox,
-                      cursorPointer,
-                      {
-                        backgroundColor: bg,
-                        borderColor: border,
-                      },
-                    ]}
-                  >
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                      <View style={styles.tutorHead}>
-                        <Icon name={isExam ? "flame" : "mic"} size={14} color={ink} />
-                        <T v="caption" color={ink} style={{ fontFamily: font.semibold }}>
-                          {isExam ? "강의 대본 · 시험 출제 유력" : "강의 대본 · 교수님 강조 핵심"}
-                        </T>
-                      </View>
-                      {!!cue.timestamp && (
-                        <T v="caption" color={c.muted} style={{ fontSize: 11 }}>
-                          {cue.timestamp}
-                        </T>
-                      )}
-                    </View>
-                    <T v="caption" color={ink} style={{ fontFamily: font.medium }}>
-                      {cue.reason}
-                    </T>
-                    <T v="small" color={c.ink} style={{ lineHeight: 22 }} selectable>
-                      “{cue.quote}”
-                    </T>
-                  </Pressable>
-                );
-              })}
-            </View>
-          )}
-
-          {/* Visual Guide + Omitted Logic + Formula + Exam Point */}
-          {showExplain && explanation && (
-            <View style={{ gap: space.sm }}>
-              {!!explanation.visualGuide && (
-                <View style={[styles.insightBox, { backgroundColor: c.surface2, borderColor: c.line }]}>
-                  <View style={styles.tutorHead}>
-                    <Icon name="analytics-outline" size={14} color={visualInk} />
-                    <T v="caption" color={visualInk} style={{ fontFamily: font.semibold }}>
-                      {lang === "ko" ? "그림·도표 쉽게 읽기" : "How to read this visual"}
-                    </T>
-                  </View>
-                  <MarkdownText text={explanation.visualGuide} />
-                </View>
-              )}
-
-              {!!explanation.hiddenLogic && (
-                <View style={[styles.insightBox, { backgroundColor: c.surface2, borderColor: c.line }]}>
-                  <View style={styles.tutorHead}>
-                    <Icon name="git-network-outline" size={14} color={logicInk} />
-                    <T v="caption" color={logicInk} style={{ fontFamily: font.semibold }}>
-                      {lang === "ko" ? "생략된 행간 · 유추 포인트" : "Omitted logic & intuition"}
-                    </T>
-                  </View>
-                  <MarkdownText text={explanation.hiddenLogic} />
-                </View>
-              )}
-
-              {!!explanation.formulaSteps && (
-                <View style={[styles.insightBox, { backgroundColor: c.surface2, borderColor: c.line }]}>
-                  <View style={styles.tutorHead}>
-                    <Icon name="calculator-outline" size={14} color={formulaInk} />
-                    <T v="caption" color={formulaInk} style={{ fontFamily: font.semibold }}>
-                      {lang === "ko" ? "수식·계산 단계별 풀이" : "Formula & calculation"}
-                    </T>
-                  </View>
-                  <MarkdownText text={explanation.formulaSteps} />
-                </View>
-              )}
-
-              {!!explanation.examPoint && (
-                <View style={[styles.insightBox, { backgroundColor: examBg, borderColor: examBorder }]}>
-                  <View style={styles.tutorHead}>
-                    <Icon name="flag-outline" size={14} color={examInk} />
-                    <T v="caption" color={examInk} style={{ fontFamily: font.semibold }}>
-                      {lang === "ko" ? "시험·복습 핵심 포인트" : "Exam & review point"}
-                    </T>
-                  </View>
-                  <MarkdownText text={explanation.examPoint} />
-                </View>
-              )}
             </View>
           )}
         </View>
@@ -535,6 +436,108 @@ export const BilingualPage = memo(function BilingualPage({
           </View>
         );
       })}
+
+      {/* Deep Slide Analysis Card (Professor Transcript Exam Signals + Visual / Logic / Formula / Exam Point) */}
+      {isSlide && showExplain && (importantCues.length > 0 || explanation?.visualGuide || explanation?.hiddenLogic || explanation?.formulaSteps || explanation?.examPoint) && (
+        <View style={[styles.slideVisualCard, { backgroundColor: c.surface, borderColor: c.line }, elevation(c, 1)]}>
+          <View style={styles.tutorHead}>
+            <Icon name="sparkles" size={14} color={c.brand} />
+            <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold }}>
+              {lang === "ko" ? "슬라이드 심화 풀이 · 강의 대본" : "Deep Slide Guide & Lecture Transcript"}
+            </T>
+          </View>
+
+          {importantCues.length > 0 && (
+            <View style={{ gap: space.sm }}>
+              {importantCues.map((cue) => {
+                const isExam = cue.level === "exam";
+                const bg = isExam ? examBg : c.surface2;
+                const border = isExam ? examBorder : c.line;
+                const ink = isExam ? examInk : keyCueInk;
+                return (
+                  <Pressable
+                    key={cue.id}
+                    onPress={onOpenTranscript}
+                    style={[styles.insightBox, cursorPointer, { backgroundColor: bg, borderColor: border }]}
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <View style={styles.tutorHead}>
+                        <Icon name={isExam ? "flame" : "mic"} size={14} color={ink} />
+                        <T v="caption" color={ink} style={{ fontFamily: font.semibold }}>
+                          {isExam ? "강의 대본 · 시험 출제 유력" : "강의 대본 · 교수님 강조 핵심"}
+                        </T>
+                      </View>
+                      {!!cue.timestamp && (
+                        <T v="caption" color={c.muted} style={{ fontSize: 11 }}>
+                          {cue.timestamp}
+                        </T>
+                      )}
+                    </View>
+                    <T v="caption" color={ink} style={{ fontFamily: font.medium }}>
+                      {cue.reason}
+                    </T>
+                    <T v="small" color={c.ink} style={{ lineHeight: 22 }} selectable>
+                      “{cue.quote}”
+                    </T>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+
+          {explanation && (
+            <View style={{ gap: space.sm }}>
+              {!!explanation.visualGuide && (
+                <View style={[styles.insightBox, { backgroundColor: c.surface2, borderColor: c.line }]}>
+                  <View style={styles.tutorHead}>
+                    <Icon name="analytics-outline" size={14} color={visualInk} />
+                    <T v="caption" color={visualInk} style={{ fontFamily: font.semibold }}>
+                      {lang === "ko" ? "그림·도표 쉽게 읽기" : "How to read this visual"}
+                    </T>
+                  </View>
+                  <MarkdownText text={explanation.visualGuide} />
+                </View>
+              )}
+
+              {!!explanation.hiddenLogic && (
+                <View style={[styles.insightBox, { backgroundColor: c.surface2, borderColor: c.line }]}>
+                  <View style={styles.tutorHead}>
+                    <Icon name="git-network-outline" size={14} color={logicInk} />
+                    <T v="caption" color={logicInk} style={{ fontFamily: font.semibold }}>
+                      {lang === "ko" ? "생략된 행간 · 유추 포인트" : "Omitted logic & intuition"}
+                    </T>
+                  </View>
+                  <MarkdownText text={explanation.hiddenLogic} />
+                </View>
+              )}
+
+              {!!explanation.formulaSteps && (
+                <View style={[styles.insightBox, { backgroundColor: c.surface2, borderColor: c.line }]}>
+                  <View style={styles.tutorHead}>
+                    <Icon name="calculator-outline" size={14} color={formulaInk} />
+                    <T v="caption" color={formulaInk} style={{ fontFamily: font.semibold }}>
+                      {lang === "ko" ? "수식·계산 단계별 풀이" : "Formula & calculation"}
+                    </T>
+                  </View>
+                  <MarkdownText text={explanation.formulaSteps} />
+                </View>
+              )}
+
+              {!!explanation.examPoint && (
+                <View style={[styles.insightBox, { backgroundColor: examBg, borderColor: examBorder }]}>
+                  <View style={styles.tutorHead}>
+                    <Icon name="flag-outline" size={14} color={examInk} />
+                    <T v="caption" color={examInk} style={{ fontFamily: font.semibold }}>
+                      {lang === "ko" ? "시험·복습 핵심 포인트" : "Exam & review point"}
+                    </T>
+                  </View>
+                  <MarkdownText text={explanation.examPoint} />
+                </View>
+              )}
+            </View>
+          )}
+        </View>
+      )}
     </View>
   );
 });
