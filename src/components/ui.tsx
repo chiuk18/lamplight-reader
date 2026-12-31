@@ -47,7 +47,7 @@ export function Button({
 }) {
   const c = useColors();
   const bg = { primary: c.primary, secondary: c.surface2, ghost: "transparent", danger: c.dangerSoft, brand: c.brand }[kind];
-  const fg = { primary: c.onPrimary, secondary: c.ink, ghost: c.ink2, danger: c.danger, brand: "#1A1200" }[kind];
+  const fg = { primary: c.onPrimary, secondary: c.ink, ghost: c.brandInk, danger: c.danger, brand: c.onBrand }[kind];
   const off = disabled || loading;
   return (
     <Pressable
@@ -59,12 +59,12 @@ export function Button({
         small && styles.btnSmall,
         noOutline,
         !off && cursorPointer,
-        { backgroundColor: bg, opacity: off ? 0.45 : pressed ? 0.84 : 1, transform: [{ scale: pressed ? 0.985 : 1 }] },
+        { backgroundColor: bg, opacity: off ? 0.42 : pressed ? 0.82 : 1, transform: [{ scale: pressed ? 0.985 : 1 }] },
         style,
       ]}
     >
-      {loading ? <ActivityIndicator color={fg} size="small" /> : icon ? <Ionicons name={icon} size={small ? 16 : 18} color={fg} /> : null}
-      <Text style={[small ? typo.medium : typo.h2, { color: fg, fontSize: small ? 14 : 15.5 }]}>{title}</Text>
+      {loading ? <ActivityIndicator color={fg} size="small" /> : icon ? <Ionicons name={icon} size={small ? 15 : 17} color={fg} /> : null}
+      <Text style={[small ? typo.medium : typo.h2, { color: fg, fontSize: small ? 13.5 : 15, fontFamily: font.semibold }]}>{title}</Text>
     </Pressable>
   );
 }
@@ -74,7 +74,7 @@ export function IconButton({
   onPress,
   label,
   tint,
-  size = 21,
+  size = 20,
   filled,
   active,
   badge,
@@ -105,9 +105,9 @@ export function IconButton({
         },
       ]}
     >
-      <Ionicons name={name} size={size} color={active ? c.brandInk : tint ?? c.ink} />
+      <Ionicons name={name} size={size} color={active ? c.brand : tint ?? c.ink} />
       {badge && badge > 0 ? (
-        <View style={[styles.badge, { backgroundColor: c.brand }]}>
+        <View style={[styles.badge, { backgroundColor: c.danger }]}>
           <Text style={styles.badgeText}>{badge > 99 ? "99+" : badge}</Text>
         </View>
       ) : null}
@@ -122,8 +122,10 @@ export function Card({ children, style }: { children: ReactNode; style?: StylePr
 
 export function Segmented<K extends string>({ value, options, onChange, compact, fullWidth }: { value: K; options: { key: K; label: string; icon?: IconName }[]; onChange: (k: K) => void; compact?: boolean; fullWidth?: boolean }) {
   const c = useColors();
+  const trackBg = c.isDark ? "rgba(118, 118, 128, 0.24)" : "rgba(118, 118, 128, 0.12)";
+  const thumbBg = c.isDark ? "#3A3A3C" : "#FFFFFF";
   return (
-    <View style={[styles.seg, fullWidth && { width: "100%" }, { backgroundColor: c.surface2 }]}>
+    <View style={[styles.seg, fullWidth && { width: "100%" }, { backgroundColor: trackBg }]}>
       {options.map((o) => {
         const on = o.key === value;
         return (
@@ -139,11 +141,15 @@ export function Segmented<K extends string>({ value, options, onChange, compact,
               fullWidth && { flex: 1, justifyContent: "center" },
               noOutline,
               cursorPointer,
-              on && [{ backgroundColor: c.surface }, elevation(c, 1)],
+              on && [{ backgroundColor: thumbBg }, elevation(c, 1)],
             ]}
           >
-            {o.icon ? <Ionicons name={o.icon} size={15} color={on ? c.ink : c.muted} /> : null}
-            {(!o.icon || !compact) && <Text style={[typo.caption, { color: on ? c.ink : c.muted, fontSize: 13 }]}>{o.label}</Text>}
+            {o.icon ? <Ionicons name={o.icon} size={14} color={on ? c.ink : c.muted} /> : null}
+            {(!o.icon || !compact) && (
+              <Text style={[typo.caption, { color: on ? c.ink : c.muted, fontFamily: on ? font.semibold : font.medium, fontSize: 13 }]}>
+                {o.label}
+              </Text>
+            )}
           </Pressable>
         );
       })}
@@ -245,16 +251,16 @@ export function Skeleton({ lines = 3, widths }: { lines?: number; widths?: strin
 }
 
 const styles = StyleSheet.create({
-  btn: { minHeight: 50, borderRadius: radius.pill, paddingHorizontal: space.xl, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.sm },
-  btnSmall: { minHeight: 36, paddingHorizontal: space.md },
-  iconBtn: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },
+  btn: { minHeight: 46, borderRadius: 12, paddingHorizontal: space.lg, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.sm },
+  btnSmall: { minHeight: 34, borderRadius: 10, paddingHorizontal: space.md },
+  iconBtn: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
   badge: { position: "absolute", top: 2, right: 2, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 4, alignItems: "center", justifyContent: "center" },
-  badgeText: { color: "#1A1200", fontSize: 10, fontFamily: font.bold },
+  badgeText: { color: "#FFFFFF", fontSize: 10, fontFamily: font.bold },
   card: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: space.lg },
-  seg: { flexDirection: "row", borderRadius: radius.pill, padding: 3 },
-  segItem: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill },
+  seg: { flexDirection: "row", borderRadius: 11, padding: 2.5 },
+  segItem: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 5.5, borderRadius: 9 },
   chip: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, paddingVertical: 4, borderRadius: radius.pill, alignSelf: "flex-start" },
-  search: { flexDirection: "row", alignItems: "center", gap: 8, height: 42, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12 },
+  search: { flexDirection: "row", alignItems: "center", gap: 8, height: 38, borderRadius: 11, borderWidth: 0, paddingHorizontal: 12 },
   searchInput: { flex: 1, fontSize: 14.5, paddingVertical: 6 },
   kbd: { borderWidth: 1, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
   toastWrap: { position: "absolute", left: 0, right: 0, top: 68, alignItems: "center", zIndex: 100 },

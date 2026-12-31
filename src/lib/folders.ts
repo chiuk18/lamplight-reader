@@ -10,12 +10,12 @@ export interface Folder {
 }
 
 export const FOLDER_COLORS: Record<FolderColor, { label: string; tab: string; body: string; bodyDark: string; accent: string }> = {
-  blue: { label: "블루", tab: "#2563EB", body: "#3B82F6", bodyDark: "#1D4ED8", accent: "#DBEAFE" },
-  indigo: { label: "인디고", tab: "#4F46E5", body: "#6366F1", bodyDark: "#3730A3", accent: "#E0E7FF" },
-  amber: { label: "앰버", tab: "#D97706", body: "#F59E0B", bodyDark: "#B45309", accent: "#FEF3C7" },
-  emerald: { label: "그린", tab: "#059669", body: "#10B981", bodyDark: "#047857", accent: "#D1FAE5" },
-  rose: { label: "로즈", tab: "#E11D48", body: "#F43F5E", bodyDark: "#BE123C", accent: "#FFE4E6" },
-  slate: { label: "슬레이트", tab: "#475569", body: "#64748B", bodyDark: "#334155", accent: "#E2E8F0" },
+  blue: { label: "블루", tab: "#007AFF", body: "#3395FF", bodyDark: "#0A84FF", accent: "#EBF4FF" },
+  indigo: { label: "인디고", tab: "#5856D6", body: "#7472E4", bodyDark: "#5E5CE6", accent: "#EFEFFE" },
+  amber: { label: "오렌지", tab: "#FF9500", body: "#FFAD33", bodyDark: "#FF9F0A", accent: "#FFF4E5" },
+  emerald: { label: "그린", tab: "#28B84E", body: "#45CE69", bodyDark: "#30D158", accent: "#EAF9EE" },
+  rose: { label: "핑크", tab: "#FF2D55", body: "#FF5878", bodyDark: "#FF375F", accent: "#FFECF0" },
+  slate: { label: "그레이", tab: "#787880", body: "#9898A0", bodyDark: "#636366", accent: "#F2F2F7" },
 };
 
 export const FOLDER_COLOR_LIST: FolderColor[] = ["blue", "indigo", "amber", "emerald", "rose", "slate"];

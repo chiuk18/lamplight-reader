@@ -35,8 +35,8 @@ manifest = {
     "start_url": f"{BASE_URL}/",
     "scope": f"{BASE_URL}/",
     "display": "standalone",
-    "background_color": "#F7F6F2",
-    "theme_color": "#F7F6F2",
+    "background_color": "#F5F5F7",
+    "theme_color": "#F5F5F7",
     "icons": [
         {"src": f"{BASE_URL}/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
         {"src": f"{BASE_URL}/apple-touch-icon.png", "sizes": "180x180", "type": "image/png"},
@@ -55,11 +55,11 @@ pwa_head = (
     f'<meta name="apple-mobile-web-app-capable" content="yes" />'
     f'<meta name="apple-mobile-web-app-status-bar-style" content="default" />'
     f'<meta name="apple-mobile-web-app-title" content="Lamplight" />'
-    f'<meta name="theme-color" content="#F8F7F4" />'
+    f'<meta name="theme-color" content="#F5F5F7" />'
     f'<link rel="apple-touch-icon" href="{BASE_URL}/apple-touch-icon.png" />'
     f'<link rel="manifest" href="{BASE_URL}/manifest.json" />'
     f'<style>'
-    f'html,body,#root{{height:100%;height:100dvh;overscroll-behavior:none;}}'
+    f'html,body,#root{{height:100%;height:100dvh;overscroll-behavior:none;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;}}'
     f'img{{-webkit-user-drag:none;-webkit-touch-callout:none;}}'
     f'</style>'
 )

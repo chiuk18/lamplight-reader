@@ -81,7 +81,7 @@ export function PageCanvas({
       {/* Bookmark ribbon */}
       {bookmarked && (
         <View pointerEvents="none" style={[styles.bmRibbon, { backgroundColor: c.brand }]}>
-          <Icon name="bookmark" size={12} color="#1A1200" />
+          <Icon name="bookmark" size={12} color="#FFFFFF" />
         </View>
       )}
 

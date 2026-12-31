@@ -106,9 +106,9 @@ export const BottomSheet = forwardRef<BottomSheetHandle, { peek: number; header:
 
 const styles = StyleSheet.create({
   sheet: { position: "absolute", left: 0, right: 0, bottom: 0, zIndex: 15, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, borderTopWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
-  handleBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space.md, paddingTop: 6, paddingBottom: 2 },
+  handleBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space.md, paddingTop: 5, paddingBottom: 2 },
   handleArea: { flex: 1, alignItems: "center", paddingVertical: 8 },
-  handle: { width: 40, height: 5, borderRadius: 3 },
+  handle: { width: 36, height: 4.5, borderRadius: 3 },
   handleBtns: { width: 56, flexDirection: "row", justifyContent: "flex-end", gap: 4 },
   miniBtn: { width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center" },
 });

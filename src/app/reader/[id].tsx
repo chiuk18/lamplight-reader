@@ -55,7 +55,7 @@ import { paragraphsOf } from "../../../supabase/functions/_shared/paragraphs.ts"
 import { findPhrase } from "../../../supabase/functions/_shared/highlights.ts";
 import { detectDocKind } from "../../../supabase/functions/_shared/prompts.ts";
 import type { DocKind, DocMap, Highlight, Lang, PageExplanation, PageTranslation, Term } from "../../../supabase/functions/_shared/types.ts";
-import { elevation, font, radius, space, useColors } from "../../theme";
+import { elevation, font, glassSurface, radius, space, useColors } from "../../theme";
 
 type Entry = { data: PageExplanation | null; loading: boolean; error: boolean };
 type TransEntry = { data: PageTranslation | null; loading: boolean };
@@ -658,7 +658,7 @@ export default function Reader() {
 
   // Floating GoodNotes Pen/Highlighter & Moonlight Snip-to-Ask Toolbar
   const drawToolbar = view === "original" && drawBarOpen && (
-    <View style={[styles.drawBar, elevation(c, 2), { top: headerH + 8, backgroundColor: c.surface, borderColor: c.lineStrong }]}>
+    <View style={[styles.drawBar, elevation(c, 2), glassSurface(c), { top: headerH + 8, borderColor: c.line }]}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.drawBarInner}>
         {(
           [
@@ -684,8 +684,8 @@ export default function Reader() {
                 { backgroundColor: on ? c.brand : c.surface2 },
               ]}
             >
-              <Icon name={t.icon} size={14} color={on ? "#1A1200" : c.ink} />
-              <T v="caption" color={on ? "#1A1200" : c.ink} style={{ fontFamily: on ? font.bold : font.medium }}>
+              <Icon name={t.icon} size={14} color={on ? "#FFFFFF" : c.ink} />
+              <T v="caption" color={on ? "#FFFFFF" : c.ink} style={{ fontFamily: on ? font.semibold : font.medium }}>
                 {t.label}
               </T>
             </Pressable>
@@ -905,9 +905,9 @@ export default function Reader() {
       style={[
         styles.filmstrip,
         elevation(c, 3),
+        glassSurface(c),
         {
-          backgroundColor: c.surface,
-          borderColor: c.lineStrong,
+          borderColor: c.line,
           bottom: wide ? 68 : snap === "closed" ? Math.max(insets.bottom, 16) + 52 : PEEK + insets.bottom + 62,
         },
       ]}
@@ -952,9 +952,9 @@ export default function Reader() {
       style={[
         styles.navPill,
         elevation(c, 2),
+        glassSurface(c),
         {
-          backgroundColor: c.surface,
-          borderColor: c.lineStrong,
+          borderColor: c.line,
           bottom: wide ? 18 : snap === "closed" ? Math.max(insets.bottom, 16) : PEEK + insets.bottom + 10,
         },
       ]}
@@ -1051,7 +1051,7 @@ export default function Reader() {
   // Ultra-clean Header (Apple Books / GoodNotes minimalism on Mobile, Full Workspace Toolbar on iPad/Mac)
   const header = (!immersed || wide) && (
     <View style={[styles.header, { paddingTop: insets.top, height: headerH, borderBottomColor: c.line }]}>
-      {Platform.OS === "ios" ? <BlurView intensity={60} tint={c.isDark ? "dark" : "light"} style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: c.glass }]} />}
+      {Platform.OS === "ios" ? <BlurView intensity={70} tint={c.isDark ? "dark" : "light"} style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, glassSurface(c)]} />}
       <IconButton name="chevron-back" label="서재" onPress={() => router.back()} />
 
       {wide ? (

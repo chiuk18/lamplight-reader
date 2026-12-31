@@ -159,25 +159,15 @@ export function ExplanationBody({
 
   const simplePoints = paragraphs(data.simple);
 
-  const visualBg = c.isDark ? "#0D2420" : "#ECFDF5";
-  const visualBorder = c.isDark ? "#134E4A" : "#A7F3D0";
-  const visualInk = c.isDark ? "#34D399" : "#047857";
-
-  const logicBg = c.isDark ? "#181832" : "#EEF2FF";
-  const logicBorder = c.isDark ? "#312E81" : "#C7D2FE";
-  const logicInk = c.isDark ? "#A5B4FC" : "#4338CA";
-
-  const formulaBg = c.isDark ? "#0E2030" : "#F0F9FF";
-  const formulaBorder = c.isDark ? "#0C4A6E" : "#BAE6FD";
-  const formulaInk = c.isDark ? "#38BDF8" : "#0369A1";
-
-  const examBg = c.isDark ? "#2A151B" : "#FFF1F2";
-  const examBorder = c.isDark ? "#7F1D1D" : "#FECDD3";
-  const examInk = c.isDark ? "#FDA4AF" : "#BE123C";
-
-  const keyCueBg = c.isDark ? "#241D0E" : "#FFFBEB";
-  const keyCueBorder = c.isDark ? "#78350F" : "#FDE68A";
-  const keyCueInk = c.isDark ? "#FCD34D" : "#B45309";
+  // Calm Apple HIG semantic accents: neutral grouped surfaces with crisp semantic icons & left accent bars;
+  // soft crimson tint reserved exclusively for high-priority Exam signals so they stand out cleanly.
+  const visualInk = c.isDark ? "#30D158" : "#1D8348";
+  const logicInk = c.isDark ? "#5E5CE6" : "#4A48C7";
+  const formulaInk = c.isDark ? "#0A84FF" : "#0066D6";
+  const examBg = c.isDark ? "rgba(255, 69, 58, 0.14)" : "rgba(255, 59, 48, 0.06)";
+  const examBorder = c.isDark ? "rgba(255, 69, 58, 0.34)" : "rgba(255, 59, 48, 0.22)";
+  const examInk = c.isDark ? "#FF6961" : "#D70015";
+  const keyCueInk = c.isDark ? "#FF9F0A" : "#C96A00";
 
   const importantCues = transcriptCues.filter((x) => x.level === "exam" || x.level === "key");
 
@@ -188,7 +178,7 @@ export function ExplanationBody({
         {isTtsSupported() && (
           <View style={[styles.audioBar, { backgroundColor: speaking ? c.brandSoft : c.surface2, borderColor: speaking ? c.brandBorder : c.line }]}>
             <Pressable onPress={toggleAudio} style={[{ flexDirection: "row", alignItems: "center", gap: 6 }, cursorPointer]}>
-              <Icon name={speaking ? "stop-circle" : "headset-outline"} size={15} color={speaking ? c.brandInk : c.ink} />
+              <Icon name={speaking ? "stop-circle" : "headset-outline"} size={15} color={speaking ? c.brand : c.ink} />
               <T v="caption" color={speaking ? c.brandInk : c.ink} style={{ fontFamily: font.semibold }}>
                 {speaking ? "재생 중지" : lang === "ko" ? "음성 요약 듣기" : "Listen"}
               </T>
@@ -235,24 +225,35 @@ export function ExplanationBody({
 
       {tab === "guide" && (
         <View style={{ gap: space.md }}>
-          {/* Professor Lecture Transcript Matched Signals (🔴 Exam-Likely vs 🟠 Key Emphasis) */}
+          {/* Professor Lecture Transcript Matched Signals (Crimson Exam-Likely vs Clean Accent Key Emphasis) */}
           {importantCues.map((cue) => {
             const isExam = cue.level === "exam";
-            const bg = isExam ? examBg : keyCueBg;
-            const border = isExam ? examBorder : keyCueBorder;
+            const bg = isExam ? examBg : c.surface2;
+            const border = isExam ? examBorder : c.line;
             const ink = isExam ? examInk : keyCueInk;
             return (
-              <View key={cue.id} style={[styles.calloutCard, { backgroundColor: bg, borderColor: border, borderWidth: isExam ? 1.5 : 1 }]}>
+              <View
+                key={cue.id}
+                style={[
+                  styles.calloutCard,
+                  {
+                    backgroundColor: bg,
+                    borderColor: border,
+                    borderLeftWidth: 3,
+                    borderLeftColor: ink,
+                  },
+                ]}
+              >
                 <View style={styles.rowBetween}>
                   <View style={styles.secHead}>
-                    <Icon name={isExam ? "flame" : "mic"} size={15} color={ink} />
-                    <T v="caption" color={ink} style={{ fontFamily: font.bold }}>
+                    <Icon name={isExam ? "flame" : "mic"} size={14} color={ink} />
+                    <T v="caption" color={ink} style={{ fontFamily: font.semibold }}>
                       {isExam ? "강의 대본 · 시험 출제 유력" : "강의 대본 · 교수님 강조 핵심"}
                     </T>
                   </View>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                     {!!cue.timestamp && (
-                      <T v="caption" color={ink} style={{ fontSize: 11 }}>
+                      <T v="caption" color={c.muted} style={{ fontSize: 11 }}>
                         {cue.timestamp}
                       </T>
                     )}
@@ -270,7 +271,7 @@ export function ExplanationBody({
                     )}
                   </View>
                 </View>
-                <T v="caption" color={ink} style={{ fontFamily: font.semibold }}>
+                <T v="caption" color={ink} style={{ fontFamily: font.medium }}>
                   {cue.reason}
                 </T>
                 <T v="small" color={c.ink} style={{ lineHeight: 22 }} selectable>
@@ -280,12 +281,12 @@ export function ExplanationBody({
             );
           })}
 
-          {/* Visual / Chart / Diagram Breakdown Card (Top priority for lecture slides!) */}
+          {/* Visual / Chart / Diagram Breakdown Card */}
           {!!data.visualGuide && (
-            <View style={[styles.calloutCard, { backgroundColor: visualBg, borderColor: visualBorder }]}>
+            <View style={[styles.calloutCard, { backgroundColor: c.surface2, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: visualInk }]}>
               <View style={styles.secHead}>
-                <Icon name="analytics-outline" size={15} color={visualInk} />
-                <T v="caption" color={visualInk} style={{ fontFamily: font.bold }}>
+                <Icon name="analytics-outline" size={14} color={visualInk} />
+                <T v="caption" color={visualInk} style={{ fontFamily: font.semibold }}>
                   {l.visual}
                 </T>
               </View>
@@ -293,12 +294,12 @@ export function ExplanationBody({
             </View>
           )}
 
-          {/* Hidden Logic & Inference Card (Fills in what professors say verbally!) */}
+          {/* Hidden Logic & Inference Card */}
           {!!data.hiddenLogic && (
-            <View style={[styles.calloutCard, { backgroundColor: logicBg, borderColor: logicBorder }]}>
+            <View style={[styles.calloutCard, { backgroundColor: c.surface2, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: logicInk }]}>
               <View style={styles.secHead}>
-                <Icon name="git-network-outline" size={15} color={logicInk} />
-                <T v="caption" color={logicInk} style={{ fontFamily: font.bold }}>
+                <Icon name="git-network-outline" size={14} color={logicInk} />
+                <T v="caption" color={logicInk} style={{ fontFamily: font.semibold }}>
                   {l.logic}
                 </T>
               </View>
@@ -308,10 +309,10 @@ export function ExplanationBody({
 
           {/* Formula & Calculation Steps Card */}
           {!!data.formulaSteps && (
-            <View style={[styles.calloutCard, { backgroundColor: formulaBg, borderColor: formulaBorder }]}>
+            <View style={[styles.calloutCard, { backgroundColor: c.surface2, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: formulaInk }]}>
               <View style={styles.secHead}>
-                <Icon name="calculator-outline" size={15} color={formulaInk} />
-                <T v="caption" color={formulaInk} style={{ fontFamily: font.bold }}>
+                <Icon name="calculator-outline" size={14} color={formulaInk} />
+                <T v="caption" color={formulaInk} style={{ fontFamily: font.semibold }}>
                   {l.formula}
                 </T>
               </View>
@@ -321,10 +322,10 @@ export function ExplanationBody({
 
           {/* Exam / High-Yield Takeaway Banner */}
           {!!data.examPoint && (
-            <View style={[styles.calloutCard, { backgroundColor: examBg, borderColor: examBorder }]}>
+            <View style={[styles.calloutCard, { backgroundColor: examBg, borderColor: examBorder, borderLeftWidth: 3, borderLeftColor: examInk }]}>
               <View style={styles.secHead}>
-                <Icon name="flag-outline" size={15} color={examInk} />
-                <T v="caption" color={examInk} style={{ fontFamily: font.bold }}>
+                <Icon name="flag-outline" size={14} color={examInk} />
+                <T v="caption" color={examInk} style={{ fontFamily: font.semibold }}>
                   {l.exam}
                 </T>
               </View>
@@ -335,8 +336,8 @@ export function ExplanationBody({
           {/* Numbered Easy Explanation Points */}
           <View style={{ gap: space.sm }}>
             <View style={styles.secHead}>
-              <Icon name="bulb-outline" size={15} color={c.brandInk} />
-              <T v="caption" color={c.muted}>
+              <Icon name="bulb-outline" size={14} color={c.brand} />
+              <T v="caption" color={c.muted} style={{ fontFamily: font.semibold }}>
                 {l.simple}
               </T>
             </View>
@@ -356,9 +357,9 @@ export function ExplanationBody({
 
           {/* Everyday Analogy Card */}
           {!!data.example && (
-            <View style={[styles.calloutCard, { backgroundColor: c.brandSoft, borderColor: c.brandBorder }]}>
+            <View style={[styles.calloutCard, { backgroundColor: c.surface2, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: c.brand }]}>
               <View style={styles.secHead}>
-                <Icon name="sparkles" size={14} color={c.brandInk} />
+                <Icon name="sparkles" size={14} color={c.brand} />
                 <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold }}>
                   {l.example}
                 </T>

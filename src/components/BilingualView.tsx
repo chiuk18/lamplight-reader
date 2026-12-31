@@ -153,25 +153,13 @@ export const BilingualPage = memo(function BilingualPage({
   const koFamily = font.regular;
   const isSlide = docKind === "slide";
 
-  const visualBg = c.isDark ? "#0D2420" : "#ECFDF5";
-  const visualBorder = c.isDark ? "#134E4A" : "#A7F3D0";
-  const visualInk = c.isDark ? "#34D399" : "#047857";
-
-  const logicBg = c.isDark ? "#181832" : "#EEF2FF";
-  const logicBorder = c.isDark ? "#312E81" : "#C7D2FE";
-  const logicInk = c.isDark ? "#A5B4FC" : "#4338CA";
-
-  const formulaBg = c.isDark ? "#0E2030" : "#F0F9FF";
-  const formulaBorder = c.isDark ? "#0C4A6E" : "#BAE6FD";
-  const formulaInk = c.isDark ? "#38BDF8" : "#0369A1";
-
-  const examBg = c.isDark ? "#2A151B" : "#FFF1F2";
-  const examBorder = c.isDark ? "#7F1D1D" : "#FECDD3";
-  const examInk = c.isDark ? "#FDA4AF" : "#BE123C";
-
-  const keyCueBg = c.isDark ? "#241D0E" : "#FFFBEB";
-  const keyCueBorder = c.isDark ? "#78350F" : "#FDE68A";
-  const keyCueInk = c.isDark ? "#FCD34D" : "#B45309";
+  const visualInk = c.isDark ? "#30D158" : "#1D8348";
+  const logicInk = c.isDark ? "#5E5CE6" : "#4A48C7";
+  const formulaInk = c.isDark ? "#0A84FF" : "#0066D6";
+  const examBg = c.isDark ? "rgba(255, 69, 58, 0.14)" : "rgba(255, 59, 48, 0.06)";
+  const examBorder = c.isDark ? "rgba(255, 69, 58, 0.34)" : "rgba(255, 59, 48, 0.22)";
+  const examInk = c.isDark ? "#FF6961" : "#D70015";
+  const keyCueInk = c.isDark ? "#FF9F0A" : "#C96A00";
 
   const importantCues = transcriptCues.filter((x) => x.level === "exam" || x.level === "key");
 
@@ -180,7 +168,7 @@ export const BilingualPage = memo(function BilingualPage({
       {/* Editorial Page / Slide Marker */}
       <View style={styles.pageDivider}>
         <View style={[styles.rule, { backgroundColor: c.line }]} />
-        <View style={[styles.pagePill, { backgroundColor: c.surface2, borderColor: c.line }]}>
+        <View style={[styles.pagePill, { backgroundColor: c.surface, borderColor: c.line }]}>
           {bookmarked && <Icon name="bookmark" size={11} color={c.brand} />}
           <Icon name={isSlide ? "easel-outline" : "document-text-outline"} size={11} color={c.muted} />
           <T v="caption" color={c.muted}>
@@ -196,7 +184,7 @@ export const BilingualPage = memo(function BilingualPage({
           <Pressable onPress={onOpenOriginal} style={[styles.slideImgFrame, cursorPointer, { aspectRatio: Math.max(1.1, Math.min(2.1, aspectRatio)) }]}>
             <Image source={image} style={StyleSheet.absoluteFill} contentFit="contain" pointerEvents="none" />
             {onOpenOriginal && (
-              <View style={[styles.zoomBadge, { backgroundColor: "rgba(11,12,16,0.72)" }]}>
+              <View style={[styles.zoomBadge, { backgroundColor: "rgba(29,29,31,0.72)" }]}>
                 <Icon name="expand-outline" size={12} color="#FFF" />
                 <T v="caption" color="#FFF" style={{ fontSize: 11 }}>
                   {lang === "ko" ? "원문 확대·필기" : "Zoom & Draw"}
@@ -208,7 +196,7 @@ export const BilingualPage = memo(function BilingualPage({
           {/* Headline Gist */}
           {!!explanation?.gist && (
             <View style={{ gap: 4 }}>
-              <T v="caption" color={c.brandInk} style={{ fontFamily: font.bold, letterSpacing: 0.4 }}>
+              <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold, letterSpacing: 0.3 }}>
                 {lang === "ko" ? "핵심 한 줄 결론" : "SLIDE TAKEAWAY"}
               </T>
               <T v="h2" style={{ fontSize: 16.5, lineHeight: 25 }}>
@@ -217,34 +205,43 @@ export const BilingualPage = memo(function BilingualPage({
             </View>
           )}
 
-          {/* Professor Transcript Matched Cues (🔴 Exam-Likely vs 🟠 Key Emphasis!) */}
+          {/* Professor Transcript Matched Cues (Crimson Exam-Likely vs Clean Accent Key Emphasis) */}
           {showExplain && importantCues.length > 0 && (
             <View style={{ gap: space.sm }}>
               {importantCues.map((cue) => {
                 const isExam = cue.level === "exam";
-                const bg = isExam ? examBg : keyCueBg;
-                const border = isExam ? examBorder : keyCueBorder;
+                const bg = isExam ? examBg : c.surface2;
+                const border = isExam ? examBorder : c.line;
                 const ink = isExam ? examInk : keyCueInk;
                 return (
                   <Pressable
                     key={cue.id}
                     onPress={onOpenTranscript}
-                    style={[styles.insightBox, cursorPointer, { backgroundColor: bg, borderColor: border, borderWidth: isExam ? 1.5 : 1 }]}
+                    style={[
+                      styles.insightBox,
+                      cursorPointer,
+                      {
+                        backgroundColor: bg,
+                        borderColor: border,
+                        borderLeftWidth: 3,
+                        borderLeftColor: ink,
+                      },
+                    ]}
                   >
                     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                       <View style={styles.tutorHead}>
                         <Icon name={isExam ? "flame" : "mic"} size={14} color={ink} />
-                        <T v="caption" color={ink} style={{ fontFamily: font.bold }}>
+                        <T v="caption" color={ink} style={{ fontFamily: font.semibold }}>
                           {isExam ? "강의 대본 · 시험 출제 유력" : "강의 대본 · 교수님 강조 핵심"}
                         </T>
                       </View>
                       {!!cue.timestamp && (
-                        <T v="caption" color={ink} style={{ fontSize: 11 }}>
+                        <T v="caption" color={c.muted} style={{ fontSize: 11 }}>
                           {cue.timestamp}
                         </T>
                       )}
                     </View>
-                    <T v="caption" color={ink} style={{ fontFamily: font.semibold }}>
+                    <T v="caption" color={ink} style={{ fontFamily: font.medium }}>
                       {cue.reason}
                     </T>
                     <T v="small" color={c.ink} style={{ lineHeight: 22 }} selectable>
@@ -260,10 +257,10 @@ export const BilingualPage = memo(function BilingualPage({
           {showExplain && explanation && (
             <View style={{ gap: space.sm }}>
               {!!explanation.visualGuide && (
-                <View style={[styles.insightBox, { backgroundColor: visualBg, borderColor: visualBorder }]}>
+                <View style={[styles.insightBox, { backgroundColor: c.surface2, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: visualInk }]}>
                   <View style={styles.tutorHead}>
                     <Icon name="analytics-outline" size={14} color={visualInk} />
-                    <T v="caption" color={visualInk} style={{ fontFamily: font.bold }}>
+                    <T v="caption" color={visualInk} style={{ fontFamily: font.semibold }}>
                       {lang === "ko" ? "그림·도표 쉽게 읽기" : "How to read this visual"}
                     </T>
                   </View>
@@ -272,10 +269,10 @@ export const BilingualPage = memo(function BilingualPage({
               )}
 
               {!!explanation.hiddenLogic && (
-                <View style={[styles.insightBox, { backgroundColor: logicBg, borderColor: logicBorder }]}>
+                <View style={[styles.insightBox, { backgroundColor: c.surface2, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: logicInk }]}>
                   <View style={styles.tutorHead}>
                     <Icon name="git-network-outline" size={14} color={logicInk} />
-                    <T v="caption" color={logicInk} style={{ fontFamily: font.bold }}>
+                    <T v="caption" color={logicInk} style={{ fontFamily: font.semibold }}>
                       {lang === "ko" ? "생략된 행간 · 유추 포인트" : "Omitted logic & intuition"}
                     </T>
                   </View>
@@ -284,10 +281,10 @@ export const BilingualPage = memo(function BilingualPage({
               )}
 
               {!!explanation.formulaSteps && (
-                <View style={[styles.insightBox, { backgroundColor: formulaBg, borderColor: formulaBorder }]}>
+                <View style={[styles.insightBox, { backgroundColor: c.surface2, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: formulaInk }]}>
                   <View style={styles.tutorHead}>
                     <Icon name="calculator-outline" size={14} color={formulaInk} />
-                    <T v="caption" color={formulaInk} style={{ fontFamily: font.bold }}>
+                    <T v="caption" color={formulaInk} style={{ fontFamily: font.semibold }}>
                       {lang === "ko" ? "수식·계산 단계별 풀이" : "Formula & calculation"}
                     </T>
                   </View>
@@ -296,10 +293,10 @@ export const BilingualPage = memo(function BilingualPage({
               )}
 
               {!!explanation.examPoint && (
-                <View style={[styles.insightBox, { backgroundColor: examBg, borderColor: examBorder }]}>
+                <View style={[styles.insightBox, { backgroundColor: examBg, borderColor: examBorder, borderLeftWidth: 3, borderLeftColor: examInk }]}>
                   <View style={styles.tutorHead}>
                     <Icon name="flag-outline" size={14} color={examInk} />
-                    <T v="caption" color={examInk} style={{ fontFamily: font.bold }}>
+                    <T v="caption" color={examInk} style={{ fontFamily: font.semibold }}>
                       {lang === "ko" ? "시험·복습 핵심 포인트" : "Exam & review point"}
                     </T>
                   </View>
@@ -463,9 +460,9 @@ export const BilingualPage = memo(function BilingualPage({
 
             {/* Tutor Insight Box (과외 해설) */}
             {showExplain && (loading && !tr ? null : !!tr?.explanation) && (
-              <View style={[styles.tutorBox, { backgroundColor: c.brandSoft, borderColor: c.brandBorder }]}>
+              <View style={[styles.tutorBox, { backgroundColor: c.surface2, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: c.brand }]}>
                 <View style={styles.tutorHead}>
-                  <Icon name="bulb" size={14} color={c.brandInk} />
+                  <Icon name="bulb-outline" size={14} color={c.brand} />
                   <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold }}>
                     {lang === "ko" ? "과외 해설" : "Tutor insight"}
                   </T>

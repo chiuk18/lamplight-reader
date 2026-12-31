@@ -46,9 +46,9 @@ export default function Welcome() {
         </T>
       </View>
 
-      <View style={[styles.tutorHint, { backgroundColor: c.brandSoft, borderColor: c.brandBorder }]}>
+      <View style={[styles.tutorHint, { backgroundColor: c.surface2, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: c.brand }]}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-          <Icon name="bulb" size={14} color={c.brandInk} />
+          <Icon name="bulb-outline" size={14} color={c.brand} />
           <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold }}>
             과외 해설
           </T>
@@ -64,7 +64,7 @@ export default function Welcome() {
     <View style={{ gap: space.lg, flex: 1, maxWidth: 500, width: "100%" }}>
       <View style={styles.brand}>
         <View style={[styles.logo, { backgroundColor: c.brand }]}>
-          <Icon name="book" size={16} color="#1A1200" />
+          <Icon name="book" size={16} color="#FFFFFF" />
         </View>
         <T v="h2">Lamplight</T>
         <Chip text="iPad · Mac · Mobile" color={c.brandInk} bg={c.brandSoft} />

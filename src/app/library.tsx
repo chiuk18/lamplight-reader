@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { PdfProcessor } from "../components/PdfProcessor";
-import { Button, cursorPointer, Icon, IconButton, noOutline, ProgressBar, SearchInput, Skeleton, T, ToastBanner } from "../components/ui";
+import { Button, cursorPointer, Icon, IconButton, noOutline, ProgressBar, SearchInput, Segmented, Skeleton, T, ToastBanner } from "../components/ui";
 import { getLastReadMap } from "../lib/annotations";
 import type { DocSummary } from "../lib/backend";
 import { relativeDate } from "../lib/bytes";
@@ -50,7 +50,7 @@ function stepText(s: UploadState): { line: string; value: number } {
   }
 }
 
-/** Iconic GoodNotes-style Folder Icon with top tab & soft depth */
+/** Apple Files / Reminders inspired compact Subject Folder Card */
 function GoodNotesFolderTile({
   folder,
   count,
@@ -66,50 +66,54 @@ function GoodNotesFolderTile({
 }) {
   const c = useColors();
   const pal = FOLDER_COLORS[folder.color] ?? FOLDER_COLORS.blue;
+  const iconTint = c.isDark ? pal.bodyDark : pal.tab;
+  const iconBg = c.isDark ? `${pal.bodyDark}26` : pal.accent;
 
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [{ width, gap: 8, opacity: pressed ? 0.85 : 1, transform: [{ scale: pressed ? 0.97 : 1 }] }, cursorPointer]}
+      style={({ pressed }) => [
+        styles.appleFolderCard,
+        elevation(c, 1),
+        cursorPointer,
+        {
+          width,
+          backgroundColor: c.surface,
+          borderColor: c.line,
+          opacity: pressed ? 0.84 : 1,
+          transform: [{ scale: pressed ? 0.985 : 1 }],
+        },
+      ]}
     >
-      {/* Folder Visual Graphic */}
-      <View style={styles.folderGraphic}>
-        {/* Top Folder Tab */}
-        <View style={[styles.folderTab, { backgroundColor: pal.tab }]} />
-        {/* Folder Main Body */}
-        <View style={[styles.folderBody, { backgroundColor: c.isDark ? pal.bodyDark : pal.body }, elevation(c, 2)]}>
-          <View style={[styles.folderHighlight, { backgroundColor: "rgba(255,255,255,0.16)" }]} />
-          <View style={styles.folderInner}>
-            <View style={[styles.folderCountPill, { backgroundColor: "rgba(0,0,0,0.18)" }]}>
-              <T v="caption" color="#FFFFFF" style={{ fontFamily: font.semibold, fontSize: 11 }}>
-                {count}개
-              </T>
-            </View>
-          </View>
+      <View style={styles.appleFolderTop}>
+        <View style={[styles.appleFolderIconBox, { backgroundColor: iconBg }]}>
+          <Icon name="folder" size={20} color={iconTint} />
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <T v="h2" color={c.muted} style={{ fontSize: 16, fontFamily: font.semibold }}>
+            {count}
+          </T>
+          <Pressable
+            onPress={(e) => {
+              e.stopPropagation?.();
+              onMore();
+            }}
+            hitSlop={10}
+            style={({ pressed }) => [styles.dotBtn, cursorPointer, { opacity: pressed ? 0.5 : 1 }]}
+          >
+            <Icon name="ellipsis-horizontal" size={16} color={c.muted} />
+          </Pressable>
         </View>
       </View>
 
-      {/* Clean Label Row */}
-      <View style={styles.tileMetaRow}>
-        <T v="h2" numberOfLines={1} style={{ fontSize: 14.5, flex: 1 }}>
-          {folder.name}
-        </T>
-        <Pressable
-          onPress={(e) => {
-            e.stopPropagation?.();
-            onMore();
-          }}
-          hitSlop={10}
-          style={({ pressed }) => [styles.dotBtn, cursorPointer, { opacity: pressed ? 0.5 : 1 }]}
-        >
-          <Icon name="ellipsis-horizontal" size={16} color={c.muted} />
-        </Pressable>
-      </View>
+      <T v="h2" numberOfLines={1} style={{ fontSize: 15, fontFamily: font.semibold }}>
+        {folder.name}
+      </T>
     </Pressable>
   );
 }
 
-/** GoodNotes-style Clean Notebook Cover Tile — zero button clutter, instant subject color spine */
+/** Apple Books / Craft inspired Gallery Notebook Cover — pure artwork, subtle spine, zero sticker clutter */
 function NotebookCoverTile({
   doc,
   folder,
@@ -131,42 +135,36 @@ function NotebookCoverTile({
 }) {
   const c = useColors();
   const isSlide = doc.docKind === "slide";
-  const spineColor = folder ? FOLDER_COLORS[folder.color].body : isSlide ? "#4F46E5" : c.brand;
+  const spineColor = folder ? FOLDER_COLORS[folder.color].tab : isSlide ? c.brand : c.muted;
   const frac = doc.pageCount ? Math.min(1, progressPage / doc.pageCount) : 0;
   const finished = progressPage >= doc.pageCount && doc.pageCount > 0;
 
   return (
     <Pressable
       onPress={onOpen}
-      style={({ pressed }) => [{ width, gap: 9, opacity: pressed ? 0.9 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] }, cursorPointer]}
+      style={({ pressed }) => [{ width, gap: 9, opacity: pressed ? 0.88 : 1, transform: [{ scale: pressed ? 0.985 : 1 }] }, cursorPointer]}
     >
-      {/* Crisp Notebook Cover */}
+      {/* Crisp Apple Gallery Cover */}
       <View
         style={[
           styles.notebookCover,
           {
-            backgroundColor: isSlide ? (c.isDark ? "#1B1E28" : "#F1F3F8") : c.surface,
-            borderColor: c.lineStrong,
+            backgroundColor: isSlide ? (c.isDark ? "#232326" : "#FFFFFF") : c.surface,
+            borderColor: c.line,
           },
           elevation(c, 2),
         ]}
       >
-        {/* Left Color-Coded Subject Spine (GoodNotes signature!) */}
+        {/* Whisper-thin Apple Subject Spine */}
         <View style={[styles.spine, { backgroundColor: spineColor }]} />
 
-        {/* Cover Artwork */}
+        {/* Uncluttered Cover Artwork */}
         <View style={styles.coverContent}>
           {doc.thumb ? (
             isSlide ? (
-              <View style={styles.slideCoverWrap}>
+              <View style={[styles.slideCoverWrap, { backgroundColor: c.isDark ? "#1C1C1E" : "#F5F5F7" }]}>
                 <View style={[styles.slideSheet, elevation(c, 1)]}>
                   <Image source={doc.thumb} style={StyleSheet.absoluteFill} contentFit="contain" transition={160} />
-                </View>
-                <View style={[styles.kindPill, { backgroundColor: c.isDark ? "rgba(99,102,241,0.22)" : "#E0E7FF" }]}>
-                  <Icon name="easel-outline" size={11} color={c.isDark ? "#A5B4FC" : "#4338CA"} />
-                  <T v="caption" color={c.isDark ? "#A5B4FC" : "#4338CA"} style={{ fontSize: 10.5, fontFamily: font.semibold }}>
-                    강의 슬라이드
-                  </T>
                 </View>
               </View>
             ) : (
@@ -174,12 +172,12 @@ function NotebookCoverTile({
             )
           ) : (
             <View style={styles.emptyCover}>
-              <Icon name={isSlide ? "easel-outline" : "document-text-outline"} size={30} color={c.muted} />
+              <Icon name={isSlide ? "easel-outline" : "document-text-outline"} size={28} color={c.muted} />
             </View>
           )}
         </View>
 
-        {/* Top-Right Subtle Favorite Star */}
+        {/* Subtle Favorite Star */}
         <Pressable
           onPress={(e) => {
             e.stopPropagation?.();
@@ -189,26 +187,19 @@ function NotebookCoverTile({
           style={[
             styles.favBtn,
             cursorPointer,
-            { backgroundColor: favorite ? "rgba(245,158,11,0.92)" : "rgba(15,17,24,0.42)" },
+            { backgroundColor: favorite ? "rgba(255, 149, 0, 0.92)" : "rgba(0, 0, 0, 0.28)" },
           ]}
         >
-          <Icon name={favorite ? "star" : "star-outline"} size={13} color="#FFFFFF" />
+          <Icon name={favorite ? "star" : "star-outline"} size={12} color="#FFFFFF" />
         </Pressable>
 
-        {/* Bottom Progress Strip inside cover */}
-        <View style={styles.coverFooterBar}>
-          <View style={[styles.pageTag, { backgroundColor: finished ? "rgba(16,185,129,0.9)" : "rgba(15,17,24,0.68)" }]}>
-            <T v="caption" color="#FFFFFF" style={{ fontSize: 10.5, fontFamily: font.semibold }}>
-              {finished ? "완독" : `${progressPage}/${doc.pageCount}쪽`}
-            </T>
-          </View>
-        </View>
-        <View style={[styles.coverTrack, { backgroundColor: "rgba(0,0,0,0.08)" }]}>
-          <View style={[styles.coverFill, { width: `${Math.round(frac * 100)}%`, backgroundColor: finished ? c.good : spineColor }]} />
+        {/* Whisper-thin Apple Progress Track */}
+        <View style={[styles.coverTrack, { backgroundColor: c.isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)" }]}>
+          <View style={[styles.coverFill, { width: `${Math.round(frac * 100)}%`, backgroundColor: finished ? c.good : c.brand }]} />
         </View>
       </View>
 
-      {/* Clean Minimal Metadata Below Cover (Exactly like GoodNotes!) */}
+      {/* Clean Apple Books Metadata Below Cover */}
       <View style={{ gap: 3, paddingHorizontal: 2 }}>
         <View style={styles.tileMetaRow}>
           <T v="h2" numberOfLines={2} style={{ fontSize: 14.5, lineHeight: 20, flex: 1 }}>
@@ -230,7 +221,7 @@ function NotebookCoverTile({
         <View style={styles.subMetaRow}>
           <View style={[styles.subjectDot, { backgroundColor: spineColor }]} />
           <T v="caption" color={c.muted} numberOfLines={1} style={{ fontSize: 12, flex: 1 }}>
-            {folder ? folder.name : isSlide ? "강의 슬라이드" : "논문·리포트"}
+            {folder ? folder.name : isSlide ? "강의 슬라이드" : "논문·리포트"} · {finished ? "완독" : `${progressPage}/${doc.pageCount}쪽`}
             {!doc.demo ? ` · ${relativeDate(doc.createdAt)}` : ""}
           </T>
         </View>
@@ -564,7 +555,7 @@ export default function Library() {
           </View>
         </View>
 
-        {/* 2. Clean 1-Line GoodNotes Pill Bar (Documents / Favorites / Flashcards + Add) */}
+        {/* 2. Clean Apple Segmented Control + Cards + Primary Blue Action */}
         <View style={styles.tabBarRow}>
           <View style={styles.tabPills}>
             {activeFolder ? (
@@ -576,48 +567,26 @@ export default function Library() {
                 style={({ pressed }) => [
                   styles.navPill,
                   cursorPointer,
-                  { backgroundColor: c.ink, borderColor: c.ink, opacity: pressed ? 0.85 : 1 },
+                  { backgroundColor: c.brandSoft, borderColor: c.brandBorder, opacity: pressed ? 0.8 : 1 },
                 ]}
               >
                 <Icon name="sparkles" size={13} color={c.brand} />
-                <T v="caption" color={c.bg} style={{ fontFamily: font.bold }}>
+                <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold }}>
                   과목 통합 · 시험장 1장 요약
                 </T>
               </Pressable>
             ) : (
-              <>
-                <Pressable
-                  onPress={() => {
-                    select();
-                    setShelfTab("all");
-                  }}
-                  style={[
-                    styles.navPill,
-                    cursorPointer,
-                    { backgroundColor: shelfTab === "all" ? c.ink : c.surface, borderColor: shelfTab === "all" ? c.ink : c.line },
-                  ]}
-                >
-                  <T v="caption" color={shelfTab === "all" ? c.bg : c.ink2} style={{ fontFamily: font.semibold }}>
-                    문서
-                  </T>
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    select();
-                    setShelfTab("favorites");
-                  }}
-                  style={[
-                    styles.navPill,
-                    cursorPointer,
-                    { backgroundColor: shelfTab === "favorites" ? c.ink : c.surface, borderColor: shelfTab === "favorites" ? c.ink : c.line },
-                  ]}
-                >
-                  <Icon name="star" size={12} color={shelfTab === "favorites" ? c.bg : c.brand} />
-                  <T v="caption" color={shelfTab === "favorites" ? c.bg : c.ink2} style={{ fontFamily: font.semibold }}>
-                    즐겨찾기
-                  </T>
-                </Pressable>
-              </>
+              <Segmented<ShelfTab>
+                value={shelfTab}
+                onChange={(v) => {
+                  select();
+                  setShelfTab(v);
+                }}
+                options={[
+                  { key: "all", label: "문서" },
+                  { key: "favorites", label: "즐겨찾기", icon: "star-outline" },
+                ]}
+              />
             )}
             <Pressable
               onPress={() => {
@@ -626,13 +595,13 @@ export default function Library() {
               }}
               style={[styles.navPill, cursorPointer, { backgroundColor: c.surface, borderColor: c.line }]}
             >
-              <Icon name="albums-outline" size={13} color={c.ink2} />
-              <T v="caption" color={c.ink2} style={{ fontFamily: font.semibold }}>
+              <Icon name="albums-outline" size={14} color={c.ink2} />
+              <T v="caption" color={c.ink} style={{ fontFamily: font.medium }}>
                 카드
               </T>
               {dueCards > 0 && (
-                <View style={[styles.dueBadge, { backgroundColor: c.brand }]}>
-                  <T v="caption" color="#1A1200" style={{ fontSize: 10, fontFamily: font.bold }}>
+                <View style={[styles.dueBadge, { backgroundColor: c.danger }]}>
+                  <T v="caption" color="#FFFFFF" style={{ fontSize: 10, fontFamily: font.bold }}>
                     {dueCards}
                   </T>
                 </View>
@@ -646,10 +615,10 @@ export default function Library() {
               if (activeFolder) startUpload();
               else setNewSheetOpen(true);
             }}
-            style={({ pressed }) => [styles.newBtn, cursorPointer, { backgroundColor: c.brand, opacity: pressed ? 0.85 : 1 }]}
+            style={({ pressed }) => [styles.newBtn, cursorPointer, { backgroundColor: c.brand, opacity: pressed ? 0.84 : 1 }]}
           >
-            <Icon name="add" size={17} color="#1A1200" />
-            <T v="caption" color="#1A1200" style={{ fontFamily: font.bold, fontSize: 13 }}>
+            <Icon name="add" size={17} color="#FFFFFF" />
+            <T v="caption" color="#FFFFFF" style={{ fontFamily: font.semibold, fontSize: 13 }}>
               {activeFolder ? "PDF 추가" : "신규"}
             </T>
           </Pressable>
@@ -1208,34 +1177,36 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    paddingHorizontal: 13,
+    paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: radius.pill,
+    borderRadius: 11,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  dueBadge: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.pill, marginLeft: 2 },
+  dueBadge: { paddingHorizontal: 5.5, paddingVertical: 1, borderRadius: radius.pill, marginLeft: 2 },
   newBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingHorizontal: 14,
+    paddingHorizontal: 13,
     paddingVertical: 8,
-    borderRadius: radius.pill,
+    borderRadius: 11,
   },
 
   sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   sectionLink: { flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 2 },
   gridWrap: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start" },
 
-  // Iconic GoodNotes Folder
-  folderGraphic: { width: "100%", aspectRatio: 1.24, justifyContent: "flex-end" },
-  folderTab: { width: "42%", height: 14, borderTopLeftRadius: 8, borderTopRightRadius: 8, marginBottom: -4, marginLeft: 2 },
-  folderBody: { width: "100%", flex: 1, borderRadius: 14, overflow: "hidden", justifyContent: "flex-end" },
-  folderHighlight: { position: "absolute", top: 0, left: 0, right: 0, height: "38%" },
-  folderInner: { padding: 12, flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" },
-  folderCountPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill },
+  // Apple Files / Reminders compact Folder Card
+  appleFolderCard: {
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 13,
+    gap: 12,
+  },
+  appleFolderTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  appleFolderIconBox: { width: 38, height: 38, borderRadius: 11, alignItems: "center", justifyContent: "center" },
 
-  // Iconic GoodNotes Notebook Cover
+  // Apple Books / Craft Gallery Notebook Cover
   notebookCover: {
     width: "100%",
     aspectRatio: 0.78,
@@ -1244,33 +1215,30 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     flexDirection: "row",
   },
-  spine: { width: 10, height: "100%" },
+  spine: { width: 4, height: "100%" },
   coverContent: { flex: 1, position: "relative" },
-  slideCoverWrap: { flex: 1, padding: 10, justifyContent: "center", alignItems: "center", gap: 10 },
+  slideCoverWrap: { flex: 1, padding: 12, justifyContent: "center", alignItems: "center" },
   slideSheet: {
     width: "100%",
     aspectRatio: 1.33,
     backgroundColor: "#FFFFFF",
-    borderRadius: 6,
+    borderRadius: 8,
     overflow: "hidden",
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(0,0,0,0.08)",
+    borderColor: "rgba(0,0,0,0.06)",
   },
-  kindPill: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill },
   emptyCover: { flex: 1, alignItems: "center", justifyContent: "center" },
   favBtn: {
     position: "absolute",
     top: 8,
     right: 8,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
   },
-  coverFooterBar: { position: "absolute", left: 16, bottom: 10 },
-  pageTag: { paddingHorizontal: 7, paddingVertical: 2.5, borderRadius: radius.pill },
-  coverTrack: { position: "absolute", left: 10, right: 0, bottom: 0, height: 3.5 },
+  coverTrack: { position: "absolute", left: 4, right: 0, bottom: 0, height: 3 },
   coverFill: { height: "100%" },
 
   addCoverTile: {
