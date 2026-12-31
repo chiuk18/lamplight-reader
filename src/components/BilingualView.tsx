@@ -372,19 +372,20 @@ export const BilingualPage = memo(function BilingualPage({
 
         // Clean Section Heading Block
         if (p.heading) {
+          const hasDiffTitle = !!tr?.translation && tr.translation.trim() !== p.text.trim();
           return (
             <View
               key={i}
               style={styles.headingWrap}
               onLayout={focused && onReveal ? (e) => onReveal(e.nativeEvent.layout.y) : undefined}
             >
-              {display !== "ko" && (
+              {display !== "ko" && hasDiffTitle && (
                 <T v="caption" color={c.muted} style={{ letterSpacing: 0.4 }}>
                   {p.text}
                 </T>
               )}
               <T v="title" style={{ fontSize: Math.max(20, koSize + 3), lineHeight: Math.round((koSize + 3) * 1.38) }}>
-                {display === "en" ? p.text : tr?.translation || p.text}
+                {display === "en" || !hasDiffTitle ? p.text : tr!.translation}
               </T>
               {showExplain && !!tr?.explanation && (
                 <T v="small" color={c.ink2}>
@@ -394,6 +395,9 @@ export const BilingualPage = memo(function BilingualPage({
             </View>
           );
         }
+
+        const hasDistinctTranslation = !!tr?.translation && tr.translation.trim() !== p.text.trim();
+        const showBothCols = display === "both" && (loading || hasDistinctTranslation);
 
         // Body Paragraph Card
         return (
@@ -411,19 +415,19 @@ export const BilingualPage = memo(function BilingualPage({
             ]}
           >
             {/* Bilingual Content Body */}
-            <View style={display === "both" && sideBySide ? styles.splitCols : styles.stackCols}>
+            <View style={showBothCols && sideBySide ? styles.splitCols : styles.stackCols}>
               {/* English Original */}
-              {display !== "ko" && (
+              {(display !== "ko" || !hasDistinctTranslation) && (
                 <View
                   style={[
-                    display === "both" && sideBySide
+                    showBothCols && sideBySide
                       ? [styles.enColWide, { borderRightColor: c.line }]
-                      : display === "both"
+                      : showBothCols
                         ? [styles.enBoxMobile, { backgroundColor: c.surface2, borderColor: c.line }]
                         : undefined,
                   ]}
                 >
-                  {display === "both" && (
+                  {showBothCols && (
                     <T v="caption" color={c.muted} style={{ fontSize: 10.5, letterSpacing: 0.8, marginBottom: 5 }}>
                       ORIGINAL
                     </T>
@@ -480,10 +484,10 @@ export const BilingualPage = memo(function BilingualPage({
                 </View>
               )}
 
-              {/* Korean Translation */}
-              {display !== "en" && (
-                <View style={display === "both" && sideBySide ? styles.koColWide : undefined}>
-                  {display === "both" && (
+              {/* Korean Translation (only shown when distinct from original or loading) */}
+              {display !== "en" && (loading || hasDistinctTranslation) && (
+                <View style={showBothCols && sideBySide ? styles.koColWide : undefined}>
+                  {showBothCols && (
                     <T v="caption" color={c.brandInk} style={{ fontSize: 10.5, letterSpacing: 0.8, marginBottom: 5 }}>
                       한국어 번역
                     </T>

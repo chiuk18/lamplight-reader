@@ -62,7 +62,7 @@ import { elevation, font, glassSurface, radius, space, useColors } from "../../t
 type Entry = { data: PageExplanation | null; loading: boolean; error: boolean };
 type TransEntry = { data: PageTranslation | null; loading: boolean };
 type View_ = "original" | "bilingual";
-type SideTab = "tutor" | "chat";
+type SideTab = "tutor" | "translate" | "chat";
 
 const GAP = 18;
 const PEEK = 134;
@@ -91,6 +91,8 @@ export default function Reader() {
   const [active, setActive] = useState<number | null>(null);
   const [chat, setChat] = useState<{ open: boolean; quote?: string }>({ open: false });
   const [sideTab, setSideTab] = useState<SideTab>("tutor");
+  const [showSide, setShowSide] = useState(true);
+  const [sideShowOrig, setSideShowOrig] = useState(false);
   const [sel, setSel] = useState<{ page: number; i: number } | null>(null);
   const [snap, setSnap] = useState<SheetSnap>("closed");
 
@@ -125,6 +127,8 @@ export default function Reader() {
   const wide = width >= 880;
   const ultraWide = width >= 1180;
   const showLeftRail = ultraWide && prefs.showOutline;
+  // Serene Apple 2-Pane rule: in Full Bilingual mode hide the right panel automatically (unless AI Chat is open) so content is NEVER duplicated!
+  const showRightPane = wide && showSide && (view === "original" || sideTab === "chat");
 
   const docKind: DocKind = useMemo(() => doc?.docKind ?? detectDocKind(pages), [doc?.docKind, pages]);
   const matchedTranscript = useMemo(
@@ -138,14 +142,14 @@ export default function Reader() {
   }, []);
 
   const headerH = insets.top + 54;
+  const rightPaneW = showRightPane ? Math.min(420, Math.max(330, Math.round(width * 0.36))) : 0;
   const centerAvailW = useMemo(() => {
     if (!wide) return width;
     const leftW = showLeftRail ? 276 : 0;
-    const rightW = Math.min(430, Math.max(340, Math.round(width * 0.34)));
-    return Math.max(360, width - leftW - rightW);
-  }, [wide, width, showLeftRail]);
+    return Math.max(360, width - leftW - rightPaneW);
+  }, [wide, width, showLeftRail, rightPaneW]);
 
-  const basePageWidth = wide ? Math.min(centerAvailW - space.xl * 2, docKind === "slide" ? 860 : 740) : width - space.md * 2;
+  const basePageWidth = wide ? Math.min(centerAvailW - space.xl * 2, docKind === "slide" ? 960 : 760) : width - space.md * 2;
   const pageWidth = Math.round(basePageWidth * zoom);
 
   const paras = useMemo(() => pages.map((p) => paragraphsOf(p.items)), [pages]);
@@ -262,19 +266,22 @@ export default function Reader() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, lang, pages.length]);
 
-  // Auto-load full bilingual translations (and slide visual explanations) for visible/nearby pages in Bilingual mode!
+  // Auto-load translations when Bilingual view OR iPad right-panel Translation tab is active
   useEffect(() => {
-    if (view !== "bilingual" || !pages.length || !id) return;
+    if (!pages.length || !id) return;
+    const needBi = view === "bilingual";
+    const needSideTr = wide && view === "original" && showSide && sideTab === "translate";
+    if (!needBi && !needSideTr) return;
     const targets =
-      backend?.kind === "demo" && pages.length <= 6
+      needBi && backend?.kind === "demo" && pages.length <= 6
         ? pages.map((p) => p.pageNo)
         : [page, page + 1, page - 1].filter((n) => n >= 1 && n <= pages.length);
     for (const n of targets) {
       if (!transCache[key(n, lang)]?.data) loadTranslation(n, lang);
-      if (docKind === "slide" && !cache[key(n, lang)]?.data) load(n, lang, true);
+      if (needBi && docKind === "slide" && !cache[key(n, lang)]?.data) load(n, lang, true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, page, lang, pages.length, docKind]);
+  }, [view, wide, showSide, sideTab, page, lang, pages.length, docKind]);
 
   const isBiPaged = docKind === "slide" && biPaged;
 
@@ -421,6 +428,7 @@ export default function Reader() {
     tap();
     if (wide) {
       setChat({ open: true, quote: quoteText });
+      setShowSide(true);
       setSideTab("chat");
     } else {
       setChat({ open: true, quote: quoteText });
@@ -456,7 +464,6 @@ export default function Reader() {
       icon={tone === "high" ? "star" : undefined}
     />
   );
-  const isBookmarked = bookmarks.includes(page);
 
   // Clean, scannable Sheet Header (TL;DR Hero)
   const sheetHeader = (
@@ -1380,6 +1387,10 @@ export default function Reader() {
               select();
               setView(v);
               setActive(null);
+              if (v === "bilingual" && sideTab !== "chat") {
+                // Keep full bilingual view serene and single-column (no duplicate panel)
+                setSideTab("tutor");
+              }
             }}
             options={[
               { key: "original", label: lang === "ko" ? "원문 PDF" : "Original", icon: "document-outline" },
@@ -1395,18 +1406,24 @@ export default function Reader() {
               setTranscriptOpen(true);
             }}
           />
+          <IconButton name="text-outline" label="화면 설정" onPress={() => setAppearanceOpen(true)} />
           <IconButton
-            name="search-outline"
-            label="문서 내 검색"
-            active={searchQuery.length >= 2}
+            name={view === "original" ? "browsers-outline" : "chatbubbles-outline"}
+            label={view === "original" ? (showRightPane ? "해설 패널 접기" : "해설 패널 열기") : showRightPane ? "AI 질문 닫기" : "AI 질문 열기"}
+            active={showRightPane}
             onPress={() => {
               tap();
-              if (ultraWide) updatePrefs({ showOutline: true });
-              else setOutlineModal({ open: true, tab: "search" });
+              if (view === "original") {
+                setShowSide((s) => !s);
+              } else if (showRightPane && sideTab === "chat") {
+                setShowSide(false);
+                setSideTab("tutor");
+              } else {
+                setShowSide(true);
+                setSideTab("chat");
+              }
             }}
           />
-          <IconButton name={isBookmarked ? "bookmark" : "bookmark-outline"} label="북마크" active={isBookmarked} onPress={() => handleToggleBookmark(page)} />
-          <IconButton name="text-outline" label="화면 설정" onPress={() => setAppearanceOpen(true)} />
         </>
       ) : (
         <>
@@ -1570,9 +1587,12 @@ export default function Reader() {
     </Modal>
   );
 
-  // ---------- iPad / Mac 3-Pane Workspace ----------
+  // ---------- iPad / Mac Serene Apple 2-Pane Workspace ----------
   if (wide) {
-    const rightW = Math.min(430, Math.max(340, Math.round(width * 0.34)));
+    const pageParas = paras[page - 1] ?? [];
+    const sideTrEntry = transCache[key(page, lang)];
+    const sideTrItems = sideTrEntry?.data?.items ?? [];
+
     return (
       <View style={{ flex: 1, minHeight: 0, backgroundColor: c.bg, flexDirection: "row" }}>
         {showLeftRail && (
@@ -1589,58 +1609,190 @@ export default function Reader() {
           {navPill}
         </View>
 
-        <View style={[styles.side, { width: rightW, minHeight: 0, borderLeftColor: c.line, backgroundColor: c.surface, paddingTop: insets.top }]}>
-          <View style={[styles.sideTop, { borderBottomColor: c.line }]}>
-            <Segmented<SideTab>
-              value={sideTab}
-              onChange={(t) => {
-                select();
-                setSideTab(t);
-              }}
-              options={[
-                { key: "tutor", label: lang === "ko" ? (docKind === "slide" ? "슬라이드 해설" : "페이지 해설") : "Tutor", icon: "sparkles-outline" },
-                { key: "chat", label: lang === "ko" ? "AI 질문" : "Ask AI", icon: "chatbubbles-outline" },
-              ]}
-            />
-            <Pressable
-              onPress={() => {
-                tap();
-                router.push({ pathname: "/review/[id]", params: { id: doc.id } });
-              }}
-              style={({ pressed }) => [styles.recallShortcut, cursorPointer, { backgroundColor: c.brandSoft, opacity: pressed ? 0.75 : 1 }]}
-            >
-              <Icon name="create-outline" size={14} color={c.brandInk} />
-              <T v="caption" color={c.brandInk}>
-                {lang === "ko" ? "백지복습" : "Recall"}
-              </T>
-            </Pressable>
-          </View>
-
-          {sideTab === "tutor" ? (
-            <>
-              <View style={{ paddingTop: space.md }}>{sheetHeader}</View>
-              <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xxl }}>
-                {body}
-              </ScrollView>
-            </>
-          ) : (
-            backend && (
-              <ChatContent
-                embedded
-                backend={backend}
-                docId={doc.id}
-                docKind={docKind}
-                page={page}
-                pageCount={pages.length}
-                lang={lang}
-                quote={chat.quote}
-                onClearQuote={() => setChat((s) => ({ ...s, quote: undefined }))}
-                onJumpPage={goTo}
-                onSaveCard={(q, a, pNo) => saveCard(q.slice(0, 200), a.slice(0, 450), pNo, q.slice(0, 200))}
+        {showRightPane && (
+          <View style={[styles.side, { width: rightPaneW, minHeight: 0, borderLeftColor: c.line, backgroundColor: c.surface, paddingTop: insets.top }]}>
+            <View style={[styles.sideTop, { borderBottomColor: c.line }]}>
+              {view === "original" ? (
+                <View style={{ flex: 1 }}>
+                  <Segmented<SideTab>
+                    fullWidth
+                    value={sideTab}
+                    onChange={(t) => {
+                      select();
+                      setSideTab(t);
+                    }}
+                    options={[
+                      { key: "tutor", label: lang === "ko" ? "해설" : "Guide" },
+                      { key: "translate", label: lang === "ko" ? "번역" : "Trans." },
+                      { key: "chat", label: lang === "ko" ? "AI 질문" : "Ask AI" },
+                    ]}
+                  />
+                </View>
+              ) : (
+                <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Icon name="chatbubbles-outline" size={16} color={c.brandInk} />
+                  <T v="h2" style={{ fontSize: 15 }}>
+                    {lang === "ko" ? "AI 질문" : "Ask AI"}
+                  </T>
+                </View>
+              )}
+              <IconButton
+                name="create-outline"
+                label={lang === "ko" ? "4단계 백지복습" : "Recall review"}
+                size={18}
+                onPress={() => {
+                  tap();
+                  router.push({ pathname: "/review/[id]", params: { id: doc.id } });
+                }}
               />
-            )
-          )}
-        </View>
+              {view === "bilingual" && (
+                <IconButton
+                  name="close"
+                  label="AI 질문 닫기"
+                  size={18}
+                  onPress={() => {
+                    tap();
+                    setShowSide(false);
+                    setSideTab("tutor");
+                  }}
+                />
+              )}
+            </View>
+
+            {sideTab === "tutor" && view === "original" ? (
+              <>
+                <View style={{ paddingTop: space.md }}>{sheetHeader}</View>
+                <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xxl }}>
+                  {body}
+                </ScrollView>
+              </>
+            ) : sideTab === "translate" && view === "original" ? (
+              <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl }}>
+                <View style={styles.sideTrHead}>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold }}>
+                      {lang === "ko" ? `${docKind === "slide" ? "슬라이드" : "페이지"} ${page} 한국어 번역` : `Page ${page} Translation`}
+                    </T>
+                    {!!slideTitleFor(page) && (
+                      <T v="caption" color={c.muted} numberOfLines={1}>
+                        {slideTitleFor(page)}
+                      </T>
+                    )}
+                  </View>
+                  <Pressable
+                    onPress={() => {
+                      select();
+                      setSideShowOrig((v) => !v);
+                    }}
+                    style={({ pressed }) => [
+                      styles.sideTrToggle,
+                      cursorPointer,
+                      {
+                        backgroundColor: sideShowOrig ? c.brandSoft : c.surface2,
+                        borderColor: sideShowOrig ? c.brandBorder : c.line,
+                        opacity: pressed ? 0.78 : 1,
+                      },
+                    ]}
+                  >
+                    <T v="caption" color={sideShowOrig ? c.brandInk : c.muted} style={{ fontFamily: font.semibold, fontSize: 11.5 }}>
+                      {sideShowOrig ? "원문 숨기기" : "원문 함께"}
+                    </T>
+                  </Pressable>
+                </View>
+
+                {!pageParas.length ? (
+                  <View style={[styles.sideTrCard, { backgroundColor: c.surface2, borderColor: c.line }]}>
+                    <T v="small" color={c.muted}>
+                      {lang === "ko"
+                        ? "이 슬라이드는 이미지·그래프 위주여서 추출된 영문 텍스트가 없어요. 왼쪽 원문을 보거나 ‘AI 질문’ 탭에서 그림 해석을 물어보세요."
+                        : "This slide is mostly visual/diagrams with no extractable text."}
+                    </T>
+                  </View>
+                ) : sideTrEntry?.loading || (!sideTrItems.length && lang === "ko") ? (
+                  <View style={{ gap: space.md, paddingVertical: space.sm }}>
+                    <T v="caption" color={c.muted}>
+                      {lang === "ko" ? "자연스러운 한국어로 번역하는 중…" : "Translating…"}
+                    </T>
+                    <Skeleton lines={4} widths={["92%", "86%", "95%", "72%"]} />
+                  </View>
+                ) : (
+                  pageParas.map((para, idx) => {
+                    const trItem = sideTrItems.find((x) => x.index === idx);
+                    const trText = (trItem?.translation || para.text).trim();
+                    const sameAsOrig = trText.toLowerCase() === para.text.trim().toLowerCase();
+                    return (
+                      <View
+                        key={idx}
+                        style={[
+                          styles.sideTrCard,
+                          {
+                            backgroundColor: para.heading ? c.surface2 : c.bg,
+                            borderColor: c.line,
+                          },
+                        ]}
+                      >
+                        <T
+                          selectable
+                          style={{
+                            fontSize: para.heading ? 16 : 15,
+                            lineHeight: para.heading ? 23 : 24,
+                            fontFamily: para.heading ? font.semibold : font.regular,
+                            color: c.ink,
+                          }}
+                        >
+                          {trText}
+                        </T>
+                        {sideShowOrig && !sameAsOrig && (
+                          <T v="small" color={c.muted} selectable style={{ fontSize: 13, lineHeight: 19, marginTop: 6 }}>
+                            {para.text}
+                          </T>
+                        )}
+                        {!para.heading && (
+                          <View style={styles.sideTrActions}>
+                            <Pressable
+                              onPress={() => openAsk(para.text)}
+                              style={({ pressed }) => [styles.sideTrChip, cursorPointer, { backgroundColor: c.surface, borderColor: c.line, opacity: pressed ? 0.72 : 1 }]}
+                            >
+                              <Icon name="chatbubble-outline" size={11} color={c.muted} />
+                              <T v="caption" color={c.muted} style={{ fontSize: 11 }}>
+                                질문
+                              </T>
+                            </Pressable>
+                            <Pressable
+                              onPress={() => saveCard(para.text.slice(0, 180), trText, page, para.text.slice(0, 200))}
+                              style={({ pressed }) => [styles.sideTrChip, cursorPointer, { backgroundColor: c.surface, borderColor: c.line, opacity: pressed ? 0.72 : 1 }]}
+                            >
+                              <Icon name="add-outline" size={12} color={c.muted} />
+                              <T v="caption" color={c.muted} style={{ fontSize: 11 }}>
+                                카드
+                              </T>
+                            </Pressable>
+                          </View>
+                        )}
+                      </View>
+                    );
+                  })
+                )}
+              </ScrollView>
+            ) : (
+              backend && (
+                <ChatContent
+                  embedded
+                  backend={backend}
+                  docId={doc.id}
+                  docKind={docKind}
+                  page={page}
+                  pageCount={pages.length}
+                  lang={lang}
+                  quote={chat.quote}
+                  onClearQuote={() => setChat((s) => ({ ...s, quote: undefined }))}
+                  onJumpPage={goTo}
+                  onSaveCard={(q, a, pNo) => saveCard(q.slice(0, 200), a.slice(0, 450), pNo, q.slice(0, 200))}
+                />
+              )
+            )}
+          </View>
+        )}
 
         {outlineDrawerModal}
         {appearanceModalNode}
@@ -1834,4 +1986,9 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   biSlideNextBtn: { flex: 1, justifyContent: "space-between" },
+  sideTrHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm },
+  sideTrToggle: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },
+  sideTrCard: { padding: space.md, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, gap: 4 },
+  sideTrActions: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6, marginTop: 8 },
+  sideTrChip: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },
 });

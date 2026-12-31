@@ -31,9 +31,15 @@ export function toHex(buf: ArrayBuffer): string {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** "논문.pdf" -> "논문" */
+/** "Topic+5+IPC+SV.pdf" -> "Topic 5 IPC SV" */
 export function titleFromFileName(name: string): string {
-  return name.replace(/\.pdf$/i, "").replace(/[_]+/g, " ").trim().slice(0, 200) || "Untitled";
+  let clean = name.replace(/\.pdf$/i, "");
+  try {
+    clean = decodeURIComponent(clean.replace(/\+/g, " "));
+  } catch {
+    clean = clean.replace(/\+/g, " ");
+  }
+  return clean.replace(/[_]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 200) || "Untitled";
 }
 
 export function relativeDate(iso: string, now = new Date()): string {

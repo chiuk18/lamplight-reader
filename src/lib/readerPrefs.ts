@@ -20,10 +20,10 @@ export const DEFAULT_PREFS: ReaderPrefs = {
   lineScale: 1.65,
   fontFamily: "serif",
   pdfTint: "none",
-  showOutline: true,
+  showOutline: false,
 };
 
-const KEY = "lamplight.prefs.v1";
+const KEY = "lamplight.prefs.v2";
 
 export function loadPrefs(): ReaderPrefs {
   try {

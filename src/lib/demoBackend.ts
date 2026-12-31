@@ -7,6 +7,7 @@ import { demoPassage } from "./demo/passages";
 import { DEMO_SLIDES_ID, SLIDE_DOC_MAP, SLIDE_EXPLANATIONS, SLIDE_PAGES, SLIDE_PASSAGES, SLIDE_RECALL } from "./demo/slides";
 import pagesJson from "./demo/pages.json";
 import { getDemoProOverride } from "./subscription";
+import { chatWithGemini, explainPageWithGemini, getStoredGeminiKey, translateBatch, translateText } from "./liveTranslate";
 import { paragraphsOf } from "../../supabase/functions/_shared/paragraphs.ts";
 import { detectDocKind } from "../../supabase/functions/_shared/prompts.ts";
 import { joinItems } from "../../supabase/functions/_shared/text.ts";
@@ -164,6 +165,15 @@ interface LocalDoc {
 
 const localDocs = new Map<string, LocalDoc>();
 const localDocListeners = new Map<string, Set<() => void>>();
+const localExpCache = new Map<string, PageExplanation>();
+
+export function clearLocalAiCache() {
+  localExpCache.clear();
+}
+
+function expCacheKey(docId: string, pageNo: number, lang: Lang, hasGemini: boolean): string {
+  return `${docId}:${pageNo}:${lang}:${hasGemini ? "g" : "t"}`;
+}
 
 export function subscribeLocalDoc(docId: string, fn: () => void): () => void {
   let set = localDocListeners.get(docId);
@@ -207,74 +217,125 @@ function buildLocalDocMap(title: string, pages: PageData[]): DocMap {
   };
 }
 
-function buildLocalExplanation(doc: LocalDoc, pageNo: number, lang: Lang): PageExplanation {
+function imageUriOf(img?: PageData["image"]): string | undefined {
+  return img && typeof img === "object" && "uri" in img ? img.uri : undefined;
+}
+
+async function buildLiveLocalExplanation(doc: LocalDoc, pageNo: number, lang: Lang): Promise<PageExplanation> {
+  const geminiKey = getStoredGeminiKey();
+  const ck = expCacheKey(doc.summary.id, pageNo, lang, !!geminiKey);
+  const cached = localExpCache.get(ck);
+  if (cached) return cached;
+
   const p = doc.pages.find((x) => x.pageNo === pageNo);
   const text = (p?.text ?? "").replace(/\s+/g, " ").trim();
-  const paras = p ? paragraphsOf(p.items).filter((x) => !x.heading && x.text.length > 30) : [];
-  const sentences = text.split(/(?<=[.!?])\s+/).filter((s) => s.trim().split(/\s+/).length >= 5);
 
-  const gist =
-    sentences[0]?.slice(0, 180) ||
-    (lang === "ko" ? `${pageNo}쪽의 원문 내용을 확인해 보세요.` : `Review the content on page ${pageNo}.`);
+  // 1) Optional direct Gemini 2.5 Flash Vision tutor when user saved a free Gemini API key in Settings
+  if (geminiKey) {
+    const rich = await explainPageWithGemini({
+      apiKey: geminiKey,
+      pageNo,
+      pageCount: doc.pages.length,
+      docKind: doc.summary.docKind ?? detectDocKind(doc.pages),
+      text,
+      imageDataUri: imageUriOf(p?.image),
+      lang,
+    });
+    if (rich) {
+      localExpCache.set(ck, rich);
+      return rich;
+    }
+  }
 
-  const highlights: Highlight[] = [];
+  // 2) Zero-setup automatic Korean translation (fast single batched call per slide)
+  const allParas = p ? paragraphsOf(p.items).filter((x) => x.text.trim().length >= 8) : [];
+  const bodyParas = allParas.filter((x) => !x.heading && x.text.trim().length >= 16);
+  const bulletsSrc = (bodyParas.length ? bodyParas : allParas).slice(0, 4).map((x) => x.text.trim().slice(0, 260));
+  const sentences = text.split(/(?<=[.!?])\s+/).filter((s) => s.trim().split(/\s+/).length >= 4);
+
+  const gistSrc =
+    bulletsSrc[0] ||
+    sentences[0]?.slice(0, 200) ||
+    allParas[0]?.text.slice(0, 180) ||
+    "";
+
+  const hlSources: Array<{ phrase: string; full: string; kind: Highlight["kind"] }> = [];
   const kinds: Highlight["kind"][] = ["claim", "definition", "result"];
-  for (let i = 0; i < Math.min(3, sentences.length); i++) {
-    const words = sentences[i].trim().split(/\s+/).slice(0, 14).join(" ");
+  const hlPool = sentences.length ? sentences : bulletsSrc;
+  for (let i = 0; i < Math.min(3, hlPool.length); i++) {
+    const full = hlPool[i].trim();
+    const words = full.split(/\s+/).slice(0, 14).join(" ");
     if (words.split(/\s+/).length >= 3) {
-      highlights.push({
-        phrase: words,
-        kind: kinds[i % kinds.length],
-        note:
-          lang === "ko"
-            ? `${pageNo}쪽 핵심 문장입니다. Supabase + Claude 서버를 연결하면 쉬운 한국어 과외 해설이 자동으로 붙습니다.`
-            : `Key sentence on page ${pageNo}. Connect Supabase + Claude for full AI tutor commentary.`,
+      hlSources.push({ phrase: words, full: full.slice(0, 220), kind: kinds[i % kinds.length] });
+    }
+  }
+
+  const termMatches = Array.from(new Set((text.match(/\b[A-Z][a-zA-Z-]{3,}(?:\s+[A-Z][a-zA-Z-]{2,})?\b/g) ?? []).slice(0, 16)))
+    .filter((w) => !/^(Slide|Page|Topic|Figure|Table|Chapter|Section|Note|Example|Summary|Introduction)$/i.test(w))
+    .slice(0, 4);
+
+  let gist = gistSrc || (lang === "ko" ? `${pageNo}쪽 원문 슬라이드를 확인해 보세요.` : `Review slide ${pageNo}.`);
+  let bulletsOut = bulletsSrc;
+  let hlNotes = hlSources.map((h) => h.full);
+  let termMeanings = termMatches.map(() => (lang === "ko" ? `${pageNo}쪽 핵심 개념` : `Key term on page ${pageNo}`));
+
+  if (lang === "ko") {
+    const batch: string[] = [];
+    const gistIdx = gistSrc ? batch.push(gistSrc) - 1 : -1;
+    const bulletIdxs = bulletsSrc.map((b) => batch.push(b) - 1);
+    const hlIdxs = hlSources.map((h) => batch.push(h.full) - 1);
+    const termIdxs = termMatches.map((t) => batch.push(t) - 1);
+
+    if (batch.length > 0) {
+      const tr = await translateBatch(batch, "ko");
+      if (gistIdx >= 0 && tr[gistIdx]) gist = tr[gistIdx];
+      bulletsOut = bulletIdxs.map((idx, i) => tr[idx] || bulletsSrc[i]);
+      hlNotes = hlIdxs.map((idx, i) => tr[idx] || hlSources[i].full);
+      termMeanings = termIdxs.map((idx, i) => {
+        const ko = (tr[idx] || "").trim();
+        return ko && ko.toLowerCase() !== termMatches[i].toLowerCase() ? ko : `${pageNo}쪽 핵심 전공 용어`;
       });
     }
   }
 
-  const termMatches = Array.from(new Set((text.match(/\b[A-Z][a-zA-Z-]{3,}(?:\s+[A-Z][a-zA-Z-]{2,})?\b/g) ?? []).slice(0, 12)));
-  const terms: Term[] = termMatches.slice(0, 4).map((t) => ({
+  const highlights: Highlight[] = hlSources.map((h, i) => ({
+    phrase: h.phrase,
+    kind: h.kind,
+    note: hlNotes[i] || h.full,
+  }));
+
+  const terms: Term[] = termMatches.map((t, i) => ({
     term: t,
-    meaning: lang === "ko" ? `${pageNo}쪽에서 다루는 주요 개념/표현입니다.` : `Key concept mentioned on page ${pageNo}.`,
+    meaning: termMeanings[i],
   }));
 
   const simple =
-    paras.length > 0
-      ? (lang === "ko"
-          ? `**로컬 PDF 미리보기 모드**로 ${pageNo}쪽의 텍스트(${paras.length}개 문단)를 추출했습니다.\n\n${paras
-              .slice(0, 2)
-              .map((x) => `• ${x.text.slice(0, 220)}${x.text.length > 220 ? "…" : ""}`)
-              .join("\n\n")}\n\n서버(Supabase + Claude API)를 연결하면 모든 페이지의 자연스러운 한국어 튜터 해설과 문단 번역이 자동 생성됩니다.`
-          : `Extracted ${paras.length} paragraphs on page ${pageNo} locally.\n\n${paras
-              .slice(0, 2)
-              .map((x) => `• ${x.text.slice(0, 220)}${x.text.length > 220 ? "…" : ""}`)
-              .join("\n\n")}`)
+    bulletsOut.length > 0
+      ? bulletsOut.map((b) => `• ${b}`).join("\n\n")
       : lang === "ko"
-        ? "이 페이지는 이미지·도표 위주이거나 추출된 텍스트가 적습니다. 원문 보기로 확인해 주세요."
-        : "This page is mostly figures or scanned images. Check Original view.";
+        ? "이 슬라이드는 그림·도표 위주이거나 텍스트가 적습니다. 왼쪽 원문 슬라이드를 함께 확인해 주세요."
+        : "This slide is mostly figures or diagrams. Check the original slide.";
 
   const context =
     pageNo === 1
       ? lang === "ko"
-        ? `전체 ${doc.pages.length}쪽 문서의 첫 페이지입니다. 다음 내용은 2쪽에서 이어집니다.`
-        : `First page of ${doc.pages.length}. Continues on p.2.`
+        ? `전체 ${doc.pages.length}장 중 1번째 슬라이드입니다.`
+        : `Slide 1 of ${doc.pages.length}.`
       : lang === "ko"
-        ? `${pageNo - 1}쪽의 흐름을 이어받아 핵심 내용을 전개합니다.${pageNo < doc.pages.length ? ` 다음은 ${pageNo + 1}쪽을 확인해 보세요.` : " 문서의 마지막 페이지입니다."}`
+        ? `${pageNo - 1}쪽에서 이어지는 내용입니다.${pageNo < doc.pages.length ? ` 다음은 ${pageNo + 1}쪽입니다.` : " 마지막 페이지입니다."}`
         : `Follows from p.${pageNo - 1}.${pageNo < doc.pages.length ? ` Next: p.${pageNo + 1}.` : " Final page."}`;
 
-  return {
+  const result: PageExplanation = {
     importance: pageNo === 1 ? 5 : 3,
     gist,
     simple,
     context,
-    example:
-      lang === "ko"
-        ? "오른쪽 'AI 질문' 탭이나 '읽기' 모드에서 문단을 눌러 메모·플래시카드로 바로 저장해 보세요."
-        : "Tap any paragraph in Reading mode to bookmark, add notes, or turn it into a flashcard.",
+    example: "",
     terms,
     highlights,
   };
+  localExpCache.set(ck, result);
+  return result;
 }
 
 function buildLocalRecallPlan(doc: LocalDoc, lang: Lang): RecallPlan {
@@ -393,14 +454,17 @@ export function createDemoBackend(): Backend {
     },
     async peekExplanation(id, page, lang) {
       const local = localDocs.get(id);
-      if (local) return buildLocalExplanation(local, page, lang);
+      if (local) {
+        const ck = expCacheKey(id, page, lang, !!getStoredGeminiKey());
+        return localExpCache.get(ck) ?? null;
+      }
       if (id === DEMO_SLIDES_ID) return SLIDE_EXPLANATIONS[page]?.[lang] ?? null;
       return DEMO_EXPLANATIONS[page - 1]?.[lang] ?? null;
     },
     async getExplanation(id, page, lang) {
-      await wait(120);
       const local = localDocs.get(id);
-      if (local) return buildLocalExplanation(local, page, lang);
+      if (local) return buildLiveLocalExplanation(local, page, lang);
+      await wait(120);
       if (id === DEMO_SLIDES_ID) return SLIDE_EXPLANATIONS[page]?.[lang] ?? SLIDE_EXPLANATIONS[1][lang];
       return DEMO_EXPLANATIONS[page - 1][lang];
     },
@@ -410,12 +474,42 @@ export function createDemoBackend(): Backend {
       return readJSON<ChatMessage[]>(`${CHAT_KEY}.${id}`, id === DEMO_ID ? readJSON<ChatMessage[]>(CHAT_KEY, []) : []);
     },
     async chat(id, page, lang, message) {
-      await wait(280);
       const local = localDocs.get(id);
-      const reply = demoAnswer(id, page, lang, message, local);
+      let reply: string;
       if (local) {
+        const p = local.pages.find((x) => x.pageNo === page);
+        const geminiKey = getStoredGeminiKey();
+        if (geminiKey) {
+          const ai = await chatWithGemini({
+            apiKey: geminiKey,
+            pageNo: page,
+            text: p?.text ?? "",
+            imageDataUri: imageUriOf(p?.image),
+            question: message,
+            lang,
+          });
+          if (ai) {
+            reply = ai;
+          } else {
+            const snippet = (p?.text ?? "").replace(/\s+/g, " ").trim().slice(0, 320);
+            const ko = lang === "ko" && snippet ? await translateText(snippet, "ko") : snippet;
+            reply =
+              lang === "ko"
+                ? `**${page}쪽 번역 요약**\n\n${ko || "(텍스트가 적은 그림 슬라이드입니다)"}\n\nGemini 응답이 지연되었어요. 설정에서 API 키를 확인한 뒤 다시 질문해 주세요.`
+                : `**Page ${page} excerpt**\n\n${snippet || "(Diagram slide)"}`;
+          }
+        } else {
+          const snippet = (p?.text ?? "").replace(/\s+/g, " ").trim().slice(0, 380);
+          const translated = lang === "ko" && snippet ? await translateText(snippet, "ko") : snippet;
+          reply =
+            lang === "ko"
+              ? `**${page}쪽 핵심 번역**\n\n${translated || "(이미지·도표 위주 슬라이드예요)"}\n\n설정에서 무료 **Gemini API 키**를 한 번만 넣어두면 이 슬라이드 그림·그래프·수식까지 AI가 직접 보고 자유롭게 질문에 답해 줘요.`
+              : `**Page ${page} summary**\n\n${snippet || "(Visual/diagram slide)"}\n\nAdd a free Gemini API key in Settings to unlock live multimodal Vision Q&A.`;
+        }
         local.chat.push({ role: "user", content: message, pageNo: page }, { role: "assistant", content: reply, pageNo: page });
       } else {
+        await wait(240);
+        reply = demoAnswer(id, page, lang, message);
         const k = `${CHAT_KEY}.${id}`;
         const history = readJSON<ChatMessage[]>(k, []);
         history.push({ role: "user", content: message, pageNo: page }, { role: "assistant", content: reply, pageNo: page });
@@ -448,12 +542,24 @@ export function createDemoBackend(): Backend {
       }
     },
     async passage(id, page, lang, text, mode) {
-      await wait(200);
-      if (localDocs.has(id)) {
-        return lang === "ko"
-          ? `**선택한 문단 (${mode === "translate" ? "번역 미리보기" : "핵심 요약"})**\n\n> ${text.slice(0, 240)}${text.length > 240 ? "…" : ""}\n\nSupabase + Claude 서버를 연결하면 이 문단의 자연스러운 한국어 번역과 쉬운 풀이가 바로 생성됩니다.`
-          : `**Selected passage**\n\n> ${text.slice(0, 240)}${text.length > 240 ? "…" : ""}\n\nConnect Supabase + Claude for live AI explanation.`;
+      const local = localDocs.get(id);
+      if (local) {
+        const geminiKey = getStoredGeminiKey();
+        if (geminiKey && mode === "explain") {
+          const p = local.pages.find((x) => x.pageNo === page);
+          const ai = await chatWithGemini({
+            apiKey: geminiKey,
+            pageNo: page,
+            text: p?.text ?? text,
+            imageDataUri: imageUriOf(p?.image),
+            question: lang === "ko" ? `다음 문장을 대학생 눈높이로 쉽게 설명해 줘:\n"${text}"` : `Explain this passage simply:\n"${text}"`,
+            lang,
+          });
+          if (ai) return ai;
+        }
+        return await translateText(text, lang);
       }
+      await wait(160);
       if (id === DEMO_SLIDES_ID) {
         const pageTr = SLIDE_PASSAGES[page]?.[lang];
         const hit = pageTr?.items.find((x) => text.toLowerCase().includes(SLIDE_PAGES[page - 1]?.items[x.index]?.s.slice(0, 14).toLowerCase() ?? ""));
@@ -464,16 +570,14 @@ export function createDemoBackend(): Backend {
     },
     async getPageTranslation(id, page, lang, paragraphs) {
       if (localDocs.has(id)) {
+        const translated = lang === "ko" ? await translateBatch(paragraphs, "ko") : paragraphs;
         return {
           page,
           lang,
           items: paragraphs.map((text, index) => ({
             index,
-            translation: lang === "ko" ? `[로컬 PDF 원문 추출] ${text}` : text,
-            explanation:
-              lang === "ko"
-                ? "Supabase + Claude API 서버를 연결하면 이 항목의 자연스러운 전문 번역과 그림·행간 과외 해설이 자동으로 채워집니다."
-                : "Connect Supabase + Claude API for full translation and visual commentary.",
+            translation: translated[index] || text,
+            explanation: "",
           })),
         };
       }

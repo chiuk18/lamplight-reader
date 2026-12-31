@@ -1,12 +1,14 @@
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { Alert, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, Platform, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button, Card, Chip, Icon, IconButton, ProgressBar, Segmented, T } from "../components/ui";
 import type { UsageInfo } from "../lib/backend";
+import { clearLocalAiCache } from "../lib/demoBackend";
+import { getStoredGeminiKey, setStoredGeminiKey } from "../lib/liveTranslate";
 import type { PdfTint, ReaderFont, ThemeMode } from "../lib/readerPrefs";
 import { useApp } from "../lib/store";
-import { space, useColors } from "../theme";
+import { font, radius, space, useColors } from "../theme";
 import type { Lang } from "../../supabase/functions/_shared/types.ts";
 
 function confirm(title: string, body: string, ok: string): Promise<boolean> {
@@ -35,10 +37,13 @@ export default function Settings() {
   const { mode, email, lang, setLang, leave, backend, prefs, updatePrefs } = useApp();
   const [usage, setUsage] = useState<UsageInfo | null>(null);
   const [busy, setBusy] = useState(false);
+  const [geminiKey, setGeminiKey] = useState(() => getStoredGeminiKey());
+  const [keySaved, setKeySaved] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
       backend?.usage().then(setUsage).catch(() => {});
+      setGeminiKey(getStoredGeminiKey());
     }, [backend]),
   );
 
@@ -176,6 +181,74 @@ export default function Settings() {
           </T>
         </Card>
 
+        {/* Optional BYOK Gemini Vision Tutor */}
+        <Card style={{ gap: space.md }}>
+          <View style={styles.rowBetween}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <T v="caption" color={c.muted}>
+                AI 심화 튜터 연결 (선택)
+              </T>
+              <T v="h2" style={{ fontSize: 16 }}>
+                Gemini Vision API 키
+              </T>
+            </View>
+            <Chip
+              text={geminiKey.trim() ? "연결됨" : "기본 번역"}
+              color={geminiKey.trim() ? c.brandInk : c.ink2}
+              bg={geminiKey.trim() ? c.brandSoft : c.surface2}
+            />
+          </View>
+          <T v="small" color={c.ink2} style={{ lineHeight: 20 }}>
+            키가 없어도 올린 영어 슬라이드의 한국어 번역은 자동으로 작동해요. Google AI Studio 무료 Gemini 키를 넣으면 그림·그래프·수식 심화 해설과 자유 AI 질문까지 바로 켜져요. (이 기기 브라우저에만 저장돼요)
+          </T>
+          <TextInput
+            value={geminiKey}
+            onChangeText={(v) => {
+              setGeminiKey(v);
+              setKeySaved(false);
+            }}
+            placeholder="AIza... (선택 입력)"
+            placeholderTextColor={c.muted}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={[
+              styles.keyInput,
+              {
+                color: c.ink,
+                backgroundColor: c.surface2,
+                borderColor: c.line,
+                fontFamily: font.regular,
+              },
+            ]}
+          />
+          <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
+            <Button
+              title={keySaved ? "저장됨 ✓" : "키 저장"}
+              kind="brand"
+              small
+              onPress={() => {
+                setStoredGeminiKey(geminiKey);
+                clearLocalAiCache();
+                setKeySaved(true);
+              }}
+            />
+            {!!geminiKey.trim() && (
+              <Button
+                title="지우기"
+                kind="secondary"
+                small
+                onPress={() => {
+                  setGeminiKey("");
+                  setStoredGeminiKey("");
+                  clearLocalAiCache();
+                  setKeySaved(false);
+                }}
+              />
+            )}
+          </View>
+        </Card>
+
         {/* Mac / iPad Keyboard Shortcuts */}
         <Card style={{ gap: space.sm }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -248,4 +321,5 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.sm, paddingVertical: space.sm },
   rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm },
   shortcutRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 8, gap: space.md },
+  keyInput: { height: 42, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: space.md, fontSize: 14 },
 });
