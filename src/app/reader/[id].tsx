@@ -20,6 +20,7 @@ import { BottomSheet, type BottomSheetHandle, type SheetSnap } from "../../compo
 import { ChatContent, ChatSheet } from "../../components/ChatSheet";
 import { ExplanationBody, importanceTone, PANEL_TEXT } from "../../components/ExplanationPanel";
 import { PageCanvas } from "../../components/PageCanvas";
+import { PageScrubber } from "../../components/PageScrubber";
 import { MAX_ZOOM, MIN_ZOOM, PinchZoomContainer } from "../../components/PinchZoomContainer";
 import { AppearanceModal, OutlinePanel, type OutlineTab } from "../../components/ReaderPanels";
 import { TranscriptModal } from "../../components/TranscriptModal";
@@ -285,11 +286,30 @@ export default function Reader() {
 
   const isBiPaged = docKind === "slide" && biPaged;
 
+  // Exact cumulative offsets for every PDF page so jumping to slide 25 or 50 lands pixel-exact on first try!
+  const itemLayouts = useMemo(() => {
+    const LABEL_H = 30;
+    const out: Array<{ length: number; offset: number; index: number }> = [];
+    let offset = 0;
+    for (let i = 0; i < pages.length; i++) {
+      const p = pages[i];
+      const aspect = p.width > 0 && p.height > 0 ? p.height / p.width : 0.75;
+      const length = Math.round(pageWidth * aspect) + LABEL_H;
+      out.push({ length, offset, index: i });
+      offset += length + GAP;
+    }
+    return out;
+  }, [pages, pageWidth]);
+
   const scrollToPageIndex = useCallback(
     (p: number, animated: boolean) => {
       const idx = Math.max(0, Math.min(pages.length - 1, p - 1));
       if (view === "original") {
-        origList.current?.scrollToIndex({ index: idx, animated, viewOffset: headerH + space.md });
+        if (!singleSlide) {
+          const lay = itemLayouts[idx];
+          if (lay) origList.current?.scrollToOffset({ offset: lay.offset, animated });
+          else origList.current?.scrollToIndex({ index: idx, animated, viewOffset: headerH + space.md });
+        }
       } else if (isBiPaged) {
         biScroll.current?.scrollTo({ y: 0, animated: false });
       } else {
@@ -299,7 +319,7 @@ export default function Reader() {
         }
       }
     },
-    [pages.length, view, headerH, isBiPaged],
+    [pages.length, view, singleSlide, itemLayouts, headerH, isBiPaged],
   );
 
   useEffect(() => {
@@ -318,6 +338,33 @@ export default function Reader() {
       setOutlineModal((m) => (m.open ? { ...m, open: false } : m));
     },
     [pages.length, scrollToPageIndex],
+  );
+
+  // Natural 1-finger left/right swipe to flip slides (automatically disabled while zoomed or drawing!)
+  const swipeRef = useRef<{ x: number; y: number; t: number } | null>(null);
+  const swipeHandlers = useMemo(
+    () => ({
+      onTouchStart: (e: { nativeEvent: { touches?: ReadonlyArray<unknown>; pageX: number; pageY: number } }) => {
+        if (drawTool !== "off" || zoom > 1.05 || (e.nativeEvent.touches && e.nativeEvent.touches.length > 1)) {
+          swipeRef.current = null;
+          return;
+        }
+        swipeRef.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, t: Date.now() };
+      },
+      onTouchEnd: (e: { nativeEvent: { pageX: number; pageY: number } }) => {
+        const st = swipeRef.current;
+        swipeRef.current = null;
+        if (!st || drawTool !== "off" || zoom > 1.05) return;
+        const dx = e.nativeEvent.pageX - st.x;
+        const dy = e.nativeEvent.pageY - st.y;
+        const dt = Date.now() - st.t;
+        if (dt < 650 && Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.45) {
+          if (dx < 0 && page < pages.length) goTo(page + 1);
+          else if (dx > 0 && page > 1) goTo(page - 1);
+        }
+      },
+    }),
+    [drawTool, zoom, page, pages.length, goTo],
   );
 
   const handleToggleBookmark = useCallback(
@@ -656,6 +703,7 @@ export default function Reader() {
           key="single-slide-view"
           style={[{ flex: 1 }, webPanStyle]}
           scrollEnabled={drawTool === "off"}
+          {...swipeHandlers}
           contentContainerStyle={{
             paddingTop: topOffset + (drawBarOpen ? 58 : space.md),
             paddingBottom: wide ? 110 : space.xxl,
@@ -681,20 +729,29 @@ export default function Reader() {
           ref={origList}
           style={[{ flex: 1 }, webPanStyle]}
           scrollEnabled={drawTool === "off"}
+          {...swipeHandlers}
           data={pages}
           keyExtractor={(p) => String(p.pageNo)}
+          getItemLayout={(_data, index) =>
+            itemLayouts[index] ?? {
+              length: Math.round(pageWidth * 0.75) + 30,
+              offset: (Math.round(pageWidth * 0.75) + 30 + GAP) * index,
+              index,
+            }
+          }
           onViewableItemsChanged={onViewable}
           viewabilityConfig={VIEWABILITY_CONFIG}
-          windowSize={5}
-          maxToRenderPerBatch={3}
-          initialNumToRender={3}
+          windowSize={7}
+          maxToRenderPerBatch={4}
+          initialNumToRender={4}
           nestedScrollEnabled
           keyboardDismissMode="on-drag"
           removeClippedSubviews={Platform.OS === "android"}
           onScrollToIndexFailed={(info) => {
+            const lay = itemLayouts[info.index];
             setTimeout(() => {
-              origList.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true });
-            }, 120);
+              origList.current?.scrollToOffset({ offset: lay ? lay.offset : info.averageItemLength * info.index, animated: true });
+            }, 80);
           }}
           contentContainerStyle={{
             paddingTop: topOffset + (drawBarOpen ? 58 : space.md),
@@ -884,49 +941,36 @@ export default function Reader() {
     </View>
   );
 
-  const slideSwitcherStrip = docKind === "slide" && pages.length > 1 && (
+  const slideSwitcherStrip = pages.length > 1 && (
     <View style={[styles.slideStripBar, { backgroundColor: c.surface, borderColor: c.line }]}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: "center" }}>
-        {pages.map((p) => {
-          const on = p.pageNo === page;
-          const hasExam = (matchedTranscript?.byPage[p.pageNo] ?? []).some((x) => x.level === "exam");
-          return (
+      <PageScrubber
+        pages={pages}
+        currentPage={page}
+        slideTitleFor={slideTitleFor}
+        onJump={goTo}
+        onPressCounter={() => setFilmstripOpen((v) => !v)}
+        compact={!wide}
+        trailing={
+          docKind === "slide" ? (
             <Pressable
-              key={p.pageNo}
-              onPress={() => goTo(p.pageNo)}
-              style={({ pressed }) => [
-                styles.slideStripChip,
+              onPress={() => {
+                select();
+                setBiPaged((v) => !v);
+              }}
+              style={[
+                styles.pagedModeBtn,
                 cursorPointer,
-                {
-                  backgroundColor: on ? c.brand : c.surface2,
-                  opacity: pressed ? 0.8 : 1,
-                },
+                { backgroundColor: c.surface2, borderColor: c.line },
               ]}
             >
-              <T v="caption" color={on ? "#FFFFFF" : c.ink} style={{ fontFamily: on ? font.bold : font.medium, fontSize: 12.5 }}>
-                슬라이드 {p.pageNo}
+              <Icon name={biPaged ? "albums-outline" : "list-outline"} size={13} color={c.brandInk} />
+              <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold, fontSize: 11.5 }}>
+                {biPaged ? "한 장씩" : "전체"}
               </T>
-              {hasExam && <View style={[styles.stripExamDot, { borderColor: on ? c.brand : c.surface2 }]} />}
             </Pressable>
-          );
-        })}
-      </ScrollView>
-      <Pressable
-        onPress={() => {
-          select();
-          setBiPaged((v) => !v);
-        }}
-        style={[
-          styles.pagedModeBtn,
-          cursorPointer,
-          { backgroundColor: c.surface2, borderColor: c.line },
-        ]}
-      >
-        <Icon name={biPaged ? "albums-outline" : "list-outline"} size={13} color={c.brandInk} />
-        <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold, fontSize: 11.5 }}>
-          {biPaged ? "한 장씩" : "전체"}
-        </T>
-      </Pressable>
+          ) : undefined
+        }
+      />
     </View>
   );
 
@@ -938,6 +982,7 @@ export default function Reader() {
       key={isBiPaged ? `bilingual-slide-${page}` : "bilingual-scroll"}
       ref={biScroll}
       style={{ flex: 1 }}
+      {...(isBiPaged ? swipeHandlers : {})}
       scrollEventThrottle={120}
       keyboardDismissMode="on-drag"
       onScroll={
@@ -1132,7 +1177,7 @@ export default function Reader() {
     </View>
   );
 
-  // Desktop / iPad Floating Bottom Pill
+  // Desktop / iPad Floating Apple Glass Scrubber Pill (effortless 1-drag glide across 50+ slides!)
   const navPill = wide && (
     <View
       style={[
@@ -1142,77 +1187,72 @@ export default function Reader() {
         {
           borderColor: c.line,
           bottom: 18,
+          width: Math.min(view === "original" ? 560 : 460, Math.max(300, centerAvailW - space.xl)),
         },
       ]}
     >
-      <IconButton name="chevron-back" label="이전 쪽" size={17} onPress={() => goTo(page - 1)} />
-      <Pressable
-        onPress={() => {
-          tap();
-          setFilmstripOpen((v) => !v);
-        }}
-        style={[styles.pageJumpBtn, cursorPointer]}
-      >
-        <Icon name="grid-outline" size={13} color={filmstripOpen ? c.brandInk : c.muted} />
-        <T v="caption" color={filmstripOpen ? c.brandInk : c.ink} style={{ fontSize: 13 }}>
-          {page} / {pages.length}
-        </T>
-      </Pressable>
-      <IconButton name="chevron-forward" label="다음 쪽" size={17} onPress={() => goTo(page + 1)} />
-
-      {view === "original" && (
-        <>
-          <View style={[styles.vSep, { backgroundColor: c.line }]} />
-          <IconButton
-            name="pencil-outline"
-            label="필기 및 영역 AI 질문"
-            size={16}
-            active={drawBarOpen}
-            onPress={() => {
-              tap();
-              setDrawBarOpen((v) => {
-                if (v) setDrawTool("off");
-                return !v;
-              });
-            }}
-          />
-          <IconButton
-            name={singleSlide ? "albums-outline" : "swap-horizontal-outline"}
-            label={singleSlide ? "세로 스크롤로 전환" : "가로 한 장씩 보기"}
-            size={16}
-            active={singleSlide}
-            onPress={() => {
-              select();
-              setSingleSlide((v) => !v);
-              flash(!singleSlide ? "가로 한 장씩 보기" : "세로 스크롤 보기");
-            }}
-          />
-          {Math.abs(zoom - 1) > 0.01 && (
-            <Pressable
-              onPress={() => {
-                tap();
-                setZoom(1);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="화면 맞춤 (100%)"
-              style={({ pressed }) => [
-                styles.zoomResetPill,
-                cursorPointer,
-                { backgroundColor: c.brandSoft, opacity: pressed ? 0.75 : 1 },
-              ]}
-            >
-              <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold, fontSize: 12 }}>
-                {Math.round(zoom * 100)}%
-              </T>
-              <Icon name="close-circle" size={14} color={c.brandInk} />
-            </Pressable>
-          )}
-        </>
-      )}
+      <PageScrubber
+        pages={pages}
+        currentPage={page}
+        slideTitleFor={slideTitleFor}
+        onJump={goTo}
+        onPressCounter={() => setFilmstripOpen((v) => !v)}
+        trailing={
+          view === "original" ? (
+            <>
+              <View style={[styles.vSep, { backgroundColor: c.line }]} />
+              <IconButton
+                name="pencil-outline"
+                label="필기 및 영역 AI 질문"
+                size={16}
+                active={drawBarOpen}
+                onPress={() => {
+                  tap();
+                  setDrawBarOpen((v) => {
+                    if (v) setDrawTool("off");
+                    return !v;
+                  });
+                }}
+              />
+              <IconButton
+                name={singleSlide ? "albums-outline" : "swap-horizontal-outline"}
+                label={singleSlide ? "세로 스크롤로 전환" : "가로 한 장씩 보기"}
+                size={16}
+                active={singleSlide}
+                onPress={() => {
+                  select();
+                  setSingleSlide((v) => !v);
+                  flash(!singleSlide ? "가로 한 장씩 보기" : "세로 스크롤 보기");
+                }}
+              />
+              {Math.abs(zoom - 1) > 0.01 && (
+                <Pressable
+                  onPress={() => {
+                    tap();
+                    setZoom(1);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="화면 맞춤 (100%)"
+                  style={({ pressed }) => [
+                    styles.zoomResetPill,
+                    cursorPointer,
+                    { backgroundColor: c.brandSoft, opacity: pressed ? 0.75 : 1 },
+                  ]}
+                >
+                  <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold, fontSize: 12 }}>
+                    {Math.round(zoom * 100)}%
+                  </T>
+                  <Icon name="close-circle" size={14} color={c.brandInk} />
+                </Pressable>
+              )}
+            </>
+          ) : undefined
+        }
+      />
     </View>
   );
 
-  // Mobile Fixed Docked iOS Bottom Toolbar — NEVER covers reading text, NEVER jumps or disappears!
+  // Mobile Fixed Docked iOS Bottom Toolbar — NEVER covers reading text, includes smooth page scrubber!
   const mobileSafePad =
     Platform.OS === "web"
       ? ({ paddingBottom: "max(10px, env(safe-area-inset-bottom))" } as object)
@@ -1221,36 +1261,49 @@ export default function Reader() {
   const mobileDockBar = !wide && (
     <View
       style={[
-        styles.mobileDock,
+        styles.mobileDockWrap,
         glassSurface(c),
         mobileSafePad,
         { borderTopColor: c.line },
       ]}
     >
-      {/* Left: Page Pager + Thumbnail Filmstrip Toggle */}
-      <View style={styles.dockGroup}>
-        <IconButton name="chevron-back" label="이전 쪽" size={18} onPress={() => goTo(page - 1)} />
-        <Pressable
-          onPress={() => {
-            tap();
-            setFilmstripOpen((v) => !v);
-          }}
-          style={[
-            styles.dockPagePill,
-            cursorPointer,
-            { backgroundColor: filmstripOpen ? c.brandSoft : c.surface2 },
-          ]}
-        >
-          <Icon name="grid-outline" size={12} color={filmstripOpen ? c.brandInk : c.muted} />
-          <T v="caption" color={filmstripOpen ? c.brandInk : c.ink} style={{ fontFamily: font.semibold, fontSize: 12.5 }}>
-            {page}/{pages.length}
-          </T>
-        </Pressable>
-        <IconButton name="chevron-forward" label="다음 쪽" size={18} onPress={() => goTo(page + 1)} />
-      </View>
+      {view === "original" && pages.length > 2 && (
+        <View style={styles.mobileScrubRow}>
+          <PageScrubber
+            pages={pages}
+            currentPage={page}
+            slideTitleFor={slideTitleFor}
+            onJump={goTo}
+            onPressCounter={() => setFilmstripOpen((v) => !v)}
+            compact
+          />
+        </View>
+      )}
+      <View style={styles.mobileDock}>
+        {/* Left: Page Pager + Thumbnail Filmstrip Toggle */}
+        <View style={styles.dockGroup}>
+          <IconButton name="chevron-back" label="이전 쪽" size={18} onPress={() => goTo(page - 1)} />
+          <Pressable
+            onPress={() => {
+              tap();
+              setFilmstripOpen((v) => !v);
+            }}
+            style={[
+              styles.dockPagePill,
+              cursorPointer,
+              { backgroundColor: filmstripOpen ? c.brandSoft : c.surface2 },
+            ]}
+          >
+            <Icon name="grid-outline" size={12} color={filmstripOpen ? c.brandInk : c.muted} />
+            <T v="caption" color={filmstripOpen ? c.brandInk : c.ink} style={{ fontFamily: font.semibold, fontSize: 12.5 }}>
+              {page}/{pages.length}
+            </T>
+          </Pressable>
+          <IconButton name="chevron-forward" label="다음 쪽" size={18} onPress={() => goTo(page + 1)} />
+        </View>
 
-      {/* Right: Mode-Specific Clean Actions */}
-      <View style={styles.dockGroup}>
+        {/* Right: Mode-Specific Clean Actions */}
+        <View style={styles.dockGroup}>
         {view === "original" ? (
           <>
             {Math.abs(zoom - 1) > 0.01 && (
@@ -1349,6 +1402,7 @@ export default function Reader() {
             </Pressable>
           </>
         )}
+        </View>
       </View>
     </View>
   );
@@ -1560,6 +1614,13 @@ export default function Reader() {
       pages={pages}
       currentPage={page}
       bookmarks={bookmarks}
+      examPages={
+        matchedTranscript
+          ? Object.entries(matchedTranscript.byPage)
+              .filter(([, cues]) => cues.some((x) => x.level === "exam"))
+              .map(([pNo]) => Number(pNo))
+          : []
+      }
       notes={notes}
       searchQuery={searchQuery}
       initialTab={outlineModal.tab}
@@ -1885,17 +1946,22 @@ const styles = StyleSheet.create({
   sheetHead: { paddingHorizontal: space.lg, paddingBottom: space.md, gap: space.sm },
   sheetRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   pageTag: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill },
-  navPill: { position: "absolute", alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 2, paddingHorizontal: 6, paddingVertical: 4, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, zIndex: 8 },
-  pageJumpBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 6 },
+  navPill: { position: "absolute", alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, zIndex: 8 },
   vSep: { width: 1, height: 18, marginHorizontal: 4 },
+  mobileDockWrap: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    zIndex: 12,
+  },
+  mobileScrubRow: {
+    paddingHorizontal: 10,
+    paddingTop: 4,
+  },
   mobileDock: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 10,
-    paddingTop: 7,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    zIndex: 12,
+    paddingTop: 5,
   },
   dockGroup: { flexDirection: "row", alignItems: "center", gap: 2 },
   dockPagePill: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, height: 30, borderRadius: 9 },

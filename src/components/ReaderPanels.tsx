@@ -1,3 +1,4 @@
+import { Image } from "expo-image";
 import { useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import type { PageData } from "../lib/backend";
@@ -8,10 +9,10 @@ import { elevation, font, NOTE_COLORS, radius, space, useColors } from "../theme
 import { Button, Chip, cursorPointer, Icon, IconButton, noOutline, SearchInput, Segmented, T } from "./ui";
 
 export type OutlineTab = "toc" | "search" | "notes";
+type TocFilter = "all" | "bookmarked" | "exam";
 
 /**
- * Document Map / Table of Contents + Full-Text Search + Bookmarks & User Notes panel.
- * Embedded on the left side on wide screens (iPad/Mac) or rendered inside a modal drawer on compact screens.
+ * Apple Keynote / GoodNotes-style visual Slide Navigator + Search + Bookmarks/Notes panel.
  */
 export function OutlinePanel({
   lang,
@@ -19,6 +20,7 @@ export function OutlinePanel({
   pages,
   currentPage,
   bookmarks,
+  examPages = [],
   notes,
   searchQuery,
   initialTab = "toc",
@@ -34,6 +36,7 @@ export function OutlinePanel({
   pages: PageData[];
   currentPage: number;
   bookmarks: number[];
+  examPages?: number[];
   notes: UserNote[];
   searchQuery: string;
   initialTab?: OutlineTab;
@@ -46,8 +49,34 @@ export function OutlinePanel({
 }) {
   const c = useColors();
   const [tab, setTab] = useState<OutlineTab>(initialTab);
+  const [tocFilter, setTocFilter] = useState<TocFilter>("all");
   const [draftNote, setDraftNote] = useState("");
   const [noteColor, setNoteColor] = useState<UserNote["color"]>("amber");
+
+  const headingByPage = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const o of docMap?.outline ?? []) {
+      if (!map.has(o.page) && o.heading.trim()) map.set(o.page, o.heading.trim());
+    }
+    return map;
+  }, [docMap]);
+
+  const titleForPage = (p: PageData): string => {
+    const fromMap = headingByPage.get(p.pageNo);
+    if (fromMap && !/^Page\s+\d+$/i.test(fromMap)) return fromMap;
+    const firstLine = p.text
+      .split(/\n+/)
+      .map((s) => s.trim())
+      .find((s) => s.length >= 4);
+    if (firstLine) return firstLine.slice(0, 72);
+    return lang === "ko" ? `슬라이드 ${p.pageNo}` : `Slide ${p.pageNo}`;
+  };
+
+  const visiblePages = useMemo(() => {
+    if (tocFilter === "bookmarked") return pages.filter((p) => bookmarks.includes(p.pageNo));
+    if (tocFilter === "exam") return pages.filter((p) => examPages.includes(p.pageNo));
+    return pages;
+  }, [pages, tocFilter, bookmarks, examPages]);
 
   const searchHits = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -71,99 +100,149 @@ export function OutlinePanel({
     setDraftNote("");
   }
 
+  const showFilterRow = bookmarks.length > 0 || examPages.length > 0;
+
   return (
     <View style={[styles.panel, { backgroundColor: c.surface }]}>
       <View style={[styles.panelHead, { borderBottomColor: c.line }]}>
-        <Segmented<OutlineTab>
-          value={tab}
-          onChange={setTab}
-          compact
-          options={[
-            { key: "toc", label: lang === "ko" ? "목차" : "Outline", icon: "list-outline" },
-            { key: "search", label: lang === "ko" ? "검색" : "Search", icon: "search-outline" },
-            { key: "notes", label: lang === "ko" ? `노트 ${bookmarks.length + notes.length}` : `Notes ${bookmarks.length + notes.length}`, icon: "bookmark-outline" },
-          ]}
-        />
+        <View style={{ flex: 1 }}>
+          <Segmented<OutlineTab>
+            fullWidth
+            value={tab}
+            onChange={setTab}
+            compact
+            options={[
+              { key: "toc", label: lang === "ko" ? "목차" : "Slides" },
+              { key: "search", label: lang === "ko" ? "검색" : "Find" },
+              { key: "notes", label: lang === "ko" ? "메모" : "Notes" },
+            ]}
+          />
+        </View>
         {onClose && <IconButton name="close" label="닫기" onPress={onClose} size={18} />}
       </View>
 
-      <ScrollView contentContainerStyle={{ padding: space.md, gap: space.md, paddingBottom: space.xxl }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: space.sm, gap: 6, paddingBottom: space.xxl }} keyboardShouldPersistTaps="handled">
         {tab === "toc" && (
           <>
-            {!!docMap?.summary && (
-              <View style={[styles.summaryBox, { backgroundColor: c.surface2, borderColor: c.line }]}>
-                <View style={styles.row}>
-                  <Icon name="map-outline" size={14} color={c.brandInk} />
-                  <T v="caption" color={c.brandInk}>
-                    {lang === "ko" ? "문서 전체 지도" : "Document overview"}
+            {showFilterRow && (
+              <View style={styles.filterRow}>
+                <Pressable
+                  onPress={() => setTocFilter("all")}
+                  style={[styles.filterPill, cursorPointer, { backgroundColor: tocFilter === "all" ? c.brandSoft : c.surface2 }]}
+                >
+                  <T v="caption" color={tocFilter === "all" ? c.brandInk : c.muted} style={{ fontFamily: font.semibold, fontSize: 11.5 }}>
+                    전체 {pages.length}
                   </T>
-                </View>
-                <T v="small" color={c.ink2} selectable>
-                  {docMap.summary}
-                </T>
+                </Pressable>
+                {bookmarks.length > 0 && (
+                  <Pressable
+                    onPress={() => setTocFilter("bookmarked")}
+                    style={[styles.filterPill, cursorPointer, { backgroundColor: tocFilter === "bookmarked" ? c.brandSoft : c.surface2 }]}
+                  >
+                    <Icon name="bookmark" size={11} color={tocFilter === "bookmarked" ? c.brandInk : c.muted} />
+                    <T v="caption" color={tocFilter === "bookmarked" ? c.brandInk : c.muted} style={{ fontFamily: font.semibold, fontSize: 11.5 }}>
+                      {bookmarks.length}
+                    </T>
+                  </Pressable>
+                )}
+                {examPages.length > 0 && (
+                  <Pressable
+                    onPress={() => setTocFilter("exam")}
+                    style={[styles.filterPill, cursorPointer, { backgroundColor: tocFilter === "exam" ? c.dangerSoft : c.surface2 }]}
+                  >
+                    <Icon name="flame" size={11} color={tocFilter === "exam" ? c.danger : c.muted} />
+                    <T v="caption" color={tocFilter === "exam" ? c.danger : c.muted} style={{ fontFamily: font.semibold, fontSize: 11.5 }}>
+                      시험 {examPages.length}
+                    </T>
+                  </Pressable>
+                )}
               </View>
             )}
 
-            {docMap && docMap.outline.length > 0 && (
-              <View style={{ gap: 4 }}>
-                <T v="caption" color={c.muted} style={{ paddingHorizontal: 4, marginBottom: 2 }}>
-                  {lang === "ko" ? "섹션 목차" : "Sections"}
-                </T>
-                {docMap.outline.map((o, i) => {
-                  const active = currentPage === o.page;
-                  return (
-                    <Pressable
-                      key={`${o.page}-${i}`}
-                      onPress={() => onJumpPage(o.page)}
-                      style={({ pressed }) => [
-                        styles.tocRow,
-                        cursorPointer,
-                        { backgroundColor: active ? c.brandSoft : pressed ? c.surface2 : "transparent" },
-                      ]}
-                    >
-                      <T v="small" color={active ? c.brandInk : c.ink} style={{ flex: 1, fontFamily: active ? font.semibold : font.regular }} numberOfLines={2}>
-                        {o.heading}
-                      </T>
-                      <T v="caption" color={active ? c.brandInk : c.muted}>
-                        p.{o.page}
-                      </T>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            )}
+            {visiblePages.map((p) => {
+              const active = p.pageNo === currentPage;
+              const bm = bookmarks.includes(p.pageNo);
+              const isExam = examPages.includes(p.pageNo);
+              const isLandscape = p.width >= p.height;
+              const imgUri = p.image && typeof p.image === "object" && "uri" in p.image ? p.image.uri : p.image ? "asset" : "";
 
-            <View style={{ gap: space.sm }}>
-              <T v="caption" color={c.muted} style={{ paddingHorizontal: 4 }}>
-                {lang === "ko" ? `페이지 바로가기 (${pages.length}쪽)` : `Jump to page (${pages.length})`}
-              </T>
-              <View style={styles.pageGrid}>
-                {pages.map((p) => {
-                  const active = p.pageNo === currentPage;
-                  const bm = bookmarks.includes(p.pageNo);
-                  return (
-                    <Pressable
-                      key={p.pageNo}
-                      onPress={() => onJumpPage(p.pageNo)}
-                      style={({ pressed }) => [
-                        styles.pageBtn,
-                        cursorPointer,
-                        {
-                          backgroundColor: active ? c.primary : c.surface2,
-                          borderColor: bm ? c.brand : "transparent",
-                          borderWidth: bm ? 1.5 : 0,
-                          opacity: pressed ? 0.75 : 1,
-                        },
-                      ]}
-                    >
-                      <T v="caption" color={active ? c.onPrimary : c.ink}>
+              return (
+                <Pressable
+                  key={p.pageNo}
+                  onPress={() => onJumpPage(p.pageNo)}
+                  style={({ pressed }) => [
+                    styles.slideRow,
+                    cursorPointer,
+                    {
+                      backgroundColor: active ? c.brandSoft : pressed ? c.surface2 : "transparent",
+                      borderColor: active ? c.brandBorder : "transparent",
+                    },
+                  ]}
+                >
+                  {/* Visual Keynote-style Slide Thumbnail */}
+                  <View
+                    style={[
+                      styles.slideThumb,
+                      {
+                        width: isLandscape ? 76 : 48,
+                        height: 54,
+                        borderColor: active ? c.brand : c.lineStrong,
+                        borderWidth: active ? 2 : StyleSheet.hairlineWidth,
+                        backgroundColor: c.surface2,
+                      },
+                    ]}
+                  >
+                    {imgUri ? (
+                      <Image source={p.image} style={StyleSheet.absoluteFill} contentFit="cover" />
+                    ) : (
+                      <View style={styles.thumbPlaceholder}>
+                        <T v="caption" color={c.muted} style={{ fontSize: 10 }}>
+                          {p.pageNo}
+                        </T>
+                      </View>
+                    )}
+                    <View style={[styles.thumbBadge, { backgroundColor: active ? c.brand : "rgba(15,17,24,0.72)" }]}>
+                      <T v="caption" color="#FFFFFF" style={{ fontSize: 10, fontFamily: font.bold }}>
                         {p.pageNo}
                       </T>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
+                    </View>
+                    {isExam && <View style={styles.thumbExamDot} />}
+                  </View>
+
+                  {/* Clean Slide Title + Subtle Bookmark Button */}
+                  <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                    <T
+                      v="small"
+                      color={active ? c.brandInk : c.ink}
+                      numberOfLines={2}
+                      style={{
+                        fontSize: 13,
+                        lineHeight: 17.5,
+                        fontFamily: active ? font.semibold : font.medium,
+                      }}
+                    >
+                      {titleForPage(p)}
+                    </T>
+                    {isExam && (
+                      <T v="caption" color={c.danger} style={{ fontSize: 10.5, fontFamily: font.semibold }}>
+                        시험 유력
+                      </T>
+                    )}
+                  </View>
+
+                  <Pressable
+                    hitSlop={8}
+                    onPress={(e) => {
+                      e.stopPropagation?.();
+                      onToggleBookmark(p.pageNo);
+                    }}
+                    style={[styles.bmBtn, cursorPointer]}
+                  >
+                    <Icon name={bm ? "bookmark" : "bookmark-outline"} size={14} color={bm ? c.brand : c.muted} />
+                  </Pressable>
+                </Pressable>
+              );
+            })}
           </>
         )}
 
@@ -456,12 +535,15 @@ export function AppearanceModal({
 const styles = StyleSheet.create({
   panel: { flex: 1 },
   panelHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: StyleSheet.hairlineWidth },
-  summaryBox: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.md, gap: 6 },
-  row: { flexDirection: "row", alignItems: "center", gap: 6 },
+  filterRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4, paddingBottom: 4 },
+  filterPill: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill },
+  slideRow: { flexDirection: "row", alignItems: "center", gap: 10, padding: 8, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth },
+  slideThumb: { borderRadius: 6, overflow: "hidden", position: "relative", flexShrink: 0 },
+  thumbPlaceholder: { flex: 1, alignItems: "center", justifyContent: "center" },
+  thumbBadge: { position: "absolute", left: 4, bottom: 4, paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4 },
+  thumbExamDot: { position: "absolute", top: 4, right: 4, width: 7, height: 7, borderRadius: 3.5, backgroundColor: "#FF3B30", borderWidth: 1.5, borderColor: "#FFFFFF" },
+  bmBtn: { padding: 4, opacity: 0.72 },
   rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  tocRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, paddingVertical: 9, borderRadius: radius.sm },
-  pageGrid: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  pageBtn: { width: 40, height: 34, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
   hitCard: { borderRadius: radius.md, padding: space.md, gap: 6 },
   noteComposer: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.md, gap: space.sm },
   colorDot: { width: 18, height: 18, borderRadius: 9 },
