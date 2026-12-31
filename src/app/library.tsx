@@ -40,8 +40,16 @@ function stepText(s: UploadState): { line: string; value: number } {
       return { line: "문서 준비 중", value: 0.14 };
     case "pages":
       return {
-        line: s.explaining ? `해설 생성 중 · ${s.done}/${s.total}` : `페이지 분석 중 · ${s.done}/${s.total}`,
-        value: 0.18 + 0.76 * (s.done / Math.max(1, s.total)),
+        line:
+          s.phase === "text"
+            ? `텍스트 추출 중 · ${s.done}/${s.total}`
+            : s.explaining
+              ? `해설 생성 중 · ${s.done}/${s.total}`
+              : `슬라이드 준비 중 · ${s.done}/${s.total}`,
+        value:
+          s.phase === "text"
+            ? 0.16 + 0.34 * (s.done / Math.max(1, s.total))
+            : 0.50 + 0.44 * (s.done / Math.max(1, s.total)),
       };
     case "finishing":
       return { line: "거의 완료됐어요", value: 0.96 };

@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
 import { useMemo } from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from "react-native";
 import type { InkStroke } from "../lib/annotations";
 import type { PageData } from "../lib/backend";
 import type { PdfTint } from "../lib/readerPrefs";
@@ -71,7 +71,16 @@ export function PageCanvas({
         style={[StyleSheet.absoluteFill, webScrollHint]}
       >
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <Image source={page.image} style={{ width, height }} contentFit="contain" transition={140} accessibilityLabel={`${page.pageNo}쪽`} />
+          {typeof page.image === "object" && !page.image.uri ? (
+            <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: c.surface }}>
+              <ActivityIndicator size="small" color={c.brand} />
+              <T v="caption" color={c.muted}>
+                슬라이드 {page.pageNo} 불러오는 중…
+              </T>
+            </View>
+          ) : (
+            <Image source={page.image} style={{ width, height }} contentFit="contain" transition={140} accessibilityLabel={`${page.pageNo}쪽`} />
+          )}
         </View>
       </Pressable>
 

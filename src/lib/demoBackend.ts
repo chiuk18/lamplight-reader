@@ -163,6 +163,26 @@ interface LocalDoc {
 }
 
 const localDocs = new Map<string, LocalDoc>();
+const localDocListeners = new Map<string, Set<() => void>>();
+
+export function subscribeLocalDoc(docId: string, fn: () => void): () => void {
+  let set = localDocListeners.get(docId);
+  if (!set) {
+    set = new Set();
+    localDocListeners.set(docId, set);
+  }
+  set.add(fn);
+  return () => {
+    set?.delete(fn);
+    if (set && set.size === 0) localDocListeners.delete(docId);
+  };
+}
+
+function notifyLocalDoc(docId: string) {
+  const set = localDocListeners.get(docId);
+  if (!set) return;
+  for (const fn of set) fn();
+}
 
 function buildLocalDocMap(title: string, pages: PageData[]): DocMap {
   const outline: Array<{ page: number; heading: string }> = [];
@@ -516,6 +536,7 @@ export function createDemoBackend(): Backend {
       const p = d.pages.find((x) => x.pageNo === pageNo);
       if (p) p.image = { uri };
       if (pageNo === 1) d.summary.thumb = { uri };
+      notifyLocalDoc(documentId);
     },
     async prepare(documentId) {
       const d = localDocs.get(documentId);
@@ -523,6 +544,7 @@ export function createDemoBackend(): Backend {
       d.docMap = buildLocalDocMap(d.summary.title, d.pages);
       d.summary.docKind = detectDocKind(d.pages);
       d.summary.status = "ready";
+      notifyLocalDoc(documentId);
     },
     async recallPlan(id, lang) {
       await wait(180);

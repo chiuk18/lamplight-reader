@@ -8,6 +8,7 @@ import { BackendError, type Backend } from "./backend";
 import { base64ToBytes, titleFromFileName, toHex } from "./bytes";
 import { MAX_PDF_BYTES } from "./config";
 import type { ProcessorMessage } from "./pdfProcessorHtml";
+import { fastSha256Hex, runWebPdf } from "./webPdfEngine";
 import { IMAGE_TEXT_THRESHOLD } from "../../supabase/functions/_shared/prompts.ts";
 import { joinItems } from "../../supabase/functions/_shared/text.ts";
 
@@ -15,7 +16,7 @@ export type UploadState =
   | { step: "idle" }
   | { step: "reading"; name: string }
   | { step: "checking"; name: string }
-  | { step: "pages"; name: string; done: number; total: number; explaining: boolean }
+  | { step: "pages"; name: string; done: number; total: number; explaining: boolean; phase?: "text" | "images" }
   | { step: "finishing"; name: string }
   | { step: "error"; message: string; code?: string };
 
@@ -43,7 +44,7 @@ async function retry(fn: () => Promise<void>) {
       return await fn();
     } catch (e) {
       if (attempt >= 2) throw e;
-      await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+      await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
     }
   }
 }
@@ -55,7 +56,6 @@ interface Job {
   total: number;
   texts: number;
   images: number;
-  /** Pages whose extracted text is sparse so server AI will need their rendered JPEG */
   sparsePages: Set<number>;
   uploadedImages: Set<number>;
   queue: Promise<void>;
@@ -64,10 +64,12 @@ interface Job {
 }
 
 /**
- * Pick (or drop on web/Mac) a PDF -> hash -> pdf.js on the device.
- * Text pages upload first; once all texts AND any sparse-page images are uploaded,
- * server prepare() begins in parallel with remaining images.
- * Also resumes cleanly if an earlier upload was interrupted in status="uploading".
+ * Pick (or drop on web/Mac) a PDF -> hash -> fast PDF.js extraction.
+ * - On Web (iPhone/iPad Safari PWA, Mac, Desktop): runs direct pdf.js with a same-origin Blob Web Worker
+ *   directly on raw Uint8Array (zero base64 triple-copy, zero srcDoc iframe hang).
+ *   In local/demo mode, renders the first 3 slides and OPENS IMMEDIATELY (~1-3s even for 50+ page decks!),
+ *   streaming remaining slides cleanly in the background.
+ * - On Native (iOS/Android): uses hidden WKWebView PdfProcessor with parallel text batches.
  */
 export function useUploader(backend: Backend | null, onDone: (id: string) => void) {
   const [state, setState] = useState<UploadState>({ step: "idle" });
@@ -75,6 +77,7 @@ export function useUploader(backend: Backend | null, onDone: (id: string) => voi
   const pending = useRef<string | null>(null);
   const proc = useRef<PdfProcessorHandle>(null);
   const job = useRef<Job | null>(null);
+  const webCancelRef = useRef(false);
 
   const stop = useCallback(() => {
     job.current = null;
@@ -83,6 +86,7 @@ export function useUploader(backend: Backend | null, onDone: (id: string) => voi
   }, []);
 
   const cancel = useCallback(() => {
+    webCancelRef.current = true;
     proc.current?.cancel();
     if (job.current) job.current.failed = true;
     stop();
@@ -91,6 +95,7 @@ export function useUploader(backend: Backend | null, onDone: (id: string) => voi
 
   const fail = useCallback(
     (code: string, extra?: Record<string, unknown>) => {
+      webCancelRef.current = true;
       proc.current?.cancel();
       if (job.current) job.current.failed = true;
       stop();
@@ -99,6 +104,120 @@ export function useUploader(backend: Backend | null, onDone: (id: string) => voi
     [stop],
   );
 
+  // Fast Direct Web Upload (raw Uint8Array, Blob Web Worker, Instant-Open after first 3 slides!)
+  const startWebBytes = useCallback(
+    async (name: string, bytes: Uint8Array) => {
+      const b = backend;
+      if (!b?.startUpload || !b.uploadPageText || !b.uploadPageImage || !b.prepare) return;
+      if (bytes.length > MAX_PDF_BYTES) return fail("too_big");
+
+      webCancelRef.current = false;
+      setState({ step: "checking", name });
+
+      try {
+        const hash = await fastSha256Hex(bytes);
+        if (webCancelRef.current) return;
+
+        let docId = "";
+        let totalPages = 0;
+        let preparePromise: Promise<void> | undefined;
+        let textsDone = 0;
+        const sparsePages = new Set<number>();
+        const uploadedImages = new Set<number>();
+        const isDemo = b.kind === "demo";
+
+        const maybeStartPrepare = () => {
+          if (preparePromise || textsDone < totalPages || !docId) return;
+          if (!isDemo) {
+            for (const sp of sparsePages) {
+              if (!uploadedImages.has(sp)) return;
+            }
+          }
+          preparePromise = b.prepare!(docId).catch(() => {});
+        };
+
+        await runWebPdf(
+          bytes,
+          {
+            isCancelled: () => webCancelRef.current,
+            async onMeta(meta) {
+              const r = await b.startUpload!({ title: name, fileHash: hash, pageCount: meta.pageCount });
+              if (r.existing && r.status !== "uploading") {
+                setState({ step: "idle" });
+                onDone(r.documentId);
+                return { docId: r.documentId, skip: true };
+              }
+              docId = r.documentId;
+              totalPages = meta.pageCount;
+              setState({ step: "pages", name, done: 0, total: totalPages, explaining: false, phase: "text" });
+              return { docId, skip: false };
+            },
+            async onPageText(p) {
+              const plainText = joinItems(p.items).text.trim();
+              if (p.width > p.height * 1.05 || plainText.length < IMAGE_TEXT_THRESHOLD) sparsePages.add(p.pageNo);
+              await retry(() => b.uploadPageText!(docId, p));
+              textsDone++;
+            },
+            onTextProgress(done, total) {
+              if (!webCancelRef.current) {
+                setState({ step: "pages", name, done, total, explaining: false, phase: "text" });
+              }
+            },
+            async onPageImage(pageNo, jpegBase64) {
+              await retry(() => b.uploadPageImage!(docId, pageNo, jpegBase64));
+              uploadedImages.add(pageNo);
+              if (!isDemo) maybeStartPrepare();
+            },
+            onImageProgress(done, total) {
+              if (!webCancelRef.current) {
+                const targetTotal = isDemo ? Math.min(3, total) : total;
+                setState({
+                  step: "pages",
+                  name,
+                  done: Math.min(done, targetTotal),
+                  total: targetTotal,
+                  explaining: !!preparePromise,
+                  phase: "images",
+                });
+              }
+            },
+            // Instant-Open for local/demo mode as soon as all text + first 3 slides are ready!
+            async onEarlyOpen(readyDocId) {
+              if (webCancelRef.current) return;
+              setState({ step: "finishing", name });
+              await b.prepare!(readyDocId).catch(() => {});
+              if (webCancelRef.current) return;
+              setState({ step: "idle" });
+              onDone(readyDocId);
+            },
+            async onAllDone(readyDocId) {
+              if (webCancelRef.current) return;
+              if (isDemo && totalPages > 3) {
+                // Already opened via onEarlyOpen; silently refresh metadata once all background slides finish
+                await b.prepare!(readyDocId).catch(() => {});
+                return;
+              }
+              setState({ step: "finishing", name });
+              if (!preparePromise) preparePromise = b.prepare!(readyDocId).catch(() => {});
+              await preparePromise;
+              if (webCancelRef.current) return;
+              setState({ step: "idle" });
+              onDone(readyDocId);
+            },
+          },
+          { earlyOpenPages: isDemo ? 3 : undefined },
+        );
+      } catch (e) {
+        if (webCancelRef.current) return;
+        if (e instanceof BackendError) fail(e.code, e.extra);
+        else if (e instanceof Error && (e.message === "password" || e.message === "invalid")) fail(e.message);
+        else fail("network");
+      }
+    },
+    [backend, fail, onDone],
+  );
+
+  // Native fallback (hidden WKWebView PdfProcessor)
   const startFromBase64 = useCallback(
     async (name: string, b64: string) => {
       try {
@@ -133,14 +252,12 @@ export function useUploader(backend: Backend | null, onDone: (id: string) => voi
       setState({ step: "reading", name });
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
-        let s = "";
-        for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-        await startFromBase64(name, btoa(s));
+        await startWebBytes(name, bytes);
       } catch {
         fail("invalid");
       }
     },
-    [backend, fail, startFromBase64],
+    [backend, fail, startWebBytes],
   );
 
   const pick = useCallback(async () => {
@@ -152,20 +269,23 @@ export function useUploader(backend: Backend | null, onDone: (id: string) => voi
     const name = titleFromFileName(a.name);
     setState({ step: "reading", name });
     try {
-      let b64: string;
       if (Platform.OS === "web") {
-        const bytes = new Uint8Array(await (a.file as Blob).arrayBuffer());
-        let s = "";
-        for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-        b64 = btoa(s);
+        let bytes: Uint8Array;
+        if (a.file) {
+          bytes = new Uint8Array(await (a.file as Blob).arrayBuffer());
+        } else {
+          const resp = await fetch(a.uri);
+          bytes = new Uint8Array(await resp.arrayBuffer());
+        }
+        await startWebBytes(name, bytes);
       } else {
-        b64 = await new File(a.uri).base64();
+        const b64 = await new File(a.uri).base64();
+        await startFromBase64(name, b64);
       }
-      await startFromBase64(name, b64);
     } catch {
       fail("invalid");
     }
-  }, [backend, fail, startFromBase64]);
+  }, [backend, fail, startWebBytes, startFromBase64]);
 
   const onMessage = useCallback(
     async (m: ProcessorMessage) => {
@@ -177,16 +297,23 @@ export function useUploader(backend: Backend | null, onDone: (id: string) => voi
       const j = job.current;
       const b = backend;
       if (!j || !b?.startUpload || !b.uploadPageText || !b.uploadPageImage || !b.prepare) return;
-      const show = () => setState({ step: "pages", name: j.name, done: j.images, total: j.total, explaining: !!j.prepare });
+      const show = (phase: "text" | "images" = "images") =>
+        setState({
+          step: "pages",
+          name: j.name,
+          done: phase === "text" ? j.texts : j.images,
+          total: j.total,
+          explaining: !!j.prepare,
+          phase,
+        });
 
       const maybeStartPrepare = (docId: string) => {
         if (j.prepare || j.texts < j.total) return;
-        // Wait until any sparse/scanned page (e.g. figure-only page 1) has its image uploaded first
         for (const sp of j.sparsePages) {
           if (!j.uploadedImages.has(sp)) return;
         }
         j.prepare = b.prepare!(docId).catch(() => {});
-        show();
+        show("images");
       };
 
       const enqueue = (work: () => Promise<void>) => {
@@ -205,7 +332,6 @@ export function useUploader(backend: Backend | null, onDone: (id: string) => voi
         setState({ step: "checking", name: j.name });
         try {
           const r = await b.startUpload({ title: j.name, fileHash: j.hash, pageCount: m.pageCount });
-          // Only jump straight to existing doc when it already finished uploading
           if (r.existing && r.status !== "uploading") {
             proc.current?.cancel();
             stop();
@@ -214,7 +340,7 @@ export function useUploader(backend: Backend | null, onDone: (id: string) => voi
           }
           j.docId = r.documentId;
           j.total = m.pageCount;
-          show();
+          show("text");
           proc.current?.go();
         } catch (e) {
           if (e instanceof BackendError) fail(e.code, e.extra);
@@ -231,6 +357,7 @@ export function useUploader(backend: Backend | null, onDone: (id: string) => voi
           await b.uploadPageText!(docId, { pageNo: m.pageNo, width: m.width, height: m.height, items: m.items });
           j.texts++;
           maybeStartPrepare(docId);
+          show("text");
         });
         return;
       }
@@ -240,7 +367,7 @@ export function useUploader(backend: Backend | null, onDone: (id: string) => voi
           j.images++;
           j.uploadedImages.add(m.pageNo);
           maybeStartPrepare(docId);
-          show();
+          show("images");
         });
         return;
       }

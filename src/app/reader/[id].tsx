@@ -40,8 +40,10 @@ import {
 } from "../../lib/annotations";
 import type { DocSummary, PageData } from "../../lib/backend";
 import { select, tap } from "../../lib/haptics";
+import { subscribeLocalDoc } from "../../lib/demoBackend";
 import { getProgress, setProgress } from "../../lib/progress";
 import { useApp } from "../../lib/store";
+import { prioritizeWebPdfPage } from "../../lib/webPdfEngine";
 import {
   clearTranscript,
   getStoredTranscript,
@@ -180,6 +182,27 @@ export default function Reader() {
       .catch(() => setFailed(true));
   }, [backend, id, atPage, quote]);
 
+  // Stream background-rendered slide images into the open Reader live (zero wait for 50+ page decks!)
+  useEffect(() => {
+    if (!backend || backend.kind !== "demo" || !id) return;
+    return subscribeLocalDoc(id, () => {
+      backend
+        .getDocument(id)
+        .then((r) => {
+          setPages(r.pages.map((p) => ({ ...p })));
+          if (r.docMap) setDocMap(r.docMap);
+        })
+        .catch(() => {});
+    });
+  }, [backend, id]);
+
+  // Prioritize rendering the slide the user jumped to (and its immediate neighbor)
+  useEffect(() => {
+    if (!id || Platform.OS !== "web") return;
+    prioritizeWebPdfPage(id, page + 1);
+    prioritizeWebPdfPage(id, page);
+  }, [id, page]);
+
   const key = (p: number, l: Lang) => `${p}:${l}`;
 
   // Load page tutor explanation
@@ -242,7 +265,10 @@ export default function Reader() {
   // Auto-load full bilingual translations (and slide visual explanations) for visible/nearby pages in Bilingual mode!
   useEffect(() => {
     if (view !== "bilingual" || !pages.length || !id) return;
-    const targets = backend?.kind === "demo" ? pages.map((p) => p.pageNo) : [page, page + 1, page - 1].filter((n) => n >= 1 && n <= pages.length);
+    const targets =
+      backend?.kind === "demo" && pages.length <= 6
+        ? pages.map((p) => p.pageNo)
+        : [page, page + 1, page - 1].filter((n) => n >= 1 && n <= pages.length);
     for (const n of targets) {
       if (!transCache[key(n, lang)]?.data) loadTranslation(n, lang);
       if (docKind === "slide" && !cache[key(n, lang)]?.data) load(n, lang, true);

@@ -224,7 +224,15 @@ export const BilingualPage = memo(function BilingualPage({
               onPress={slideActiveHl !== null ? () => setSlideActiveHl(null) : onOpenOriginal}
               style={[StyleSheet.absoluteFill, cursorPointer]}
             >
-              <Image source={image} style={StyleSheet.absoluteFill} contentFit="contain" pointerEvents="none" />
+              {typeof image === "object" && !image.uri ? (
+                <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 6, backgroundColor: c.surface2 }}>
+                  <T v="caption" color={c.muted}>
+                    슬라이드 {pageNo} 불러오는 중…
+                  </T>
+                </View>
+              ) : (
+                <Image source={image} style={StyleSheet.absoluteFill} contentFit="contain" pointerEvents="none" />
+              )}
             </Pressable>
 
             {/* Saved user SVG Pen / Highlighter strokes */}
