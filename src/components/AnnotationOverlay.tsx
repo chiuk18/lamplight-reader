@@ -90,6 +90,7 @@ export function AnnotationOverlay({
 }) {
   const [livePoints, setLivePoints] = useState<Array<{ x: number; y: number }>>([]);
   const [snipBox, setSnipBox] = useState<Rect | null>(null);
+  const snipBoxRef = useRef<Rect | null>(null);
   const startPt = useRef<{ x: number; y: number } | null>(null);
   const ptsRef = useRef<Array<{ x: number; y: number }>>([]);
   const hostRef = useRef<ComponentRef<typeof View>>(null);
@@ -119,7 +120,9 @@ export function AnnotationOverlay({
       startPt.current = pt;
       erasedRef.current.clear();
       if (tool === "snip") {
-        setSnipBox({ x: pt.x, y: pt.y, w: 0, h: 0 });
+        const init = { x: pt.x, y: pt.y, w: 0, h: 0 };
+        snipBoxRef.current = init;
+        setSnipBox(init);
       } else if (tool === "eraser") {
         eraseAt(pt);
       } else {
@@ -138,7 +141,9 @@ export function AnnotationOverlay({
         const y = Math.min(startPt.current.y, pt.y);
         const w = Math.abs(pt.x - startPt.current.x);
         const h = Math.abs(pt.y - startPt.current.y);
-        setSnipBox({ x, y, w, h });
+        const next = { x, y, w, h };
+        snipBoxRef.current = next;
+        setSnipBox(next);
       } else if (tool === "eraser") {
         eraseAt(pt);
       } else {
@@ -155,8 +160,9 @@ export function AnnotationOverlay({
   const finishDraw = useCallback(() => {
     if (tool === "off" || !startPt.current) return;
     if (tool === "snip") {
-      const box = snipBox;
+      const box = snipBoxRef.current;
       startPt.current = null;
+      snipBoxRef.current = null;
       setSnipBox(null);
       if (box && box.w * width >= 18 && box.h * height >= 18) {
         const hit = items
@@ -211,7 +217,7 @@ export function AnnotationOverlay({
         points: pts,
       });
     }
-  }, [tool, snipBox, width, height, items, onSnip, onAddStroke, color]);
+  }, [tool, width, height, items, onSnip, onAddStroke, color]);
 
   // Web Pointer Events: enables true Apple Pencil Palm Rejection (pointerType === 'pen' vs 'touch')!
   useEffect(() => {
