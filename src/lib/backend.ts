@@ -67,7 +67,7 @@ export interface Backend {
   /** Saved explanation, or make one now. */
   getExplanation(id: string, page: number, lang: Lang): Promise<PageExplanation>;
   chatHistory(id: string): Promise<ChatMessage[]>;
-  chat(id: string, page: number, lang: Lang, message: string): Promise<string>;
+  chat(id: string, page: number, lang: Lang, message: string, imageDataUri?: string): Promise<string>;
   clearChat?(id: string): Promise<void>;
   renameDocument(id: string, title: string): Promise<void>;
   deleteDocument(id: string): Promise<void>;

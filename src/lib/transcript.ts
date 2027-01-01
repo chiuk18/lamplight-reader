@@ -183,30 +183,40 @@ export function matchTranscriptToPages(rawText: string, fileName: string, pages:
   const allCues: TranscriptCue[] = [];
 
   segments.forEach((seg, idx) => {
-    const segTokens = tokenize(seg.text);
+    // Live-recorded utterances tagged with [Slide N] map with 100% accuracy to that exact slide!
+    const explicitMatch = /\[(?:Slide|슬라이드)\s+(\d+)\]/i.exec(seg.text);
+    const cleanText = seg.text.replace(/\[(?:Slide|슬라이드)\s+\d+\]\s*/gi, "").trim();
+    const explicitPage = explicitMatch ? Number(explicitMatch[1]) : 0;
+
+    const segTokens = tokenize(cleanText);
     const expectedPos = (idx / Math.max(1, segments.length - 1)) * (N - 1);
 
-    let bestPageIdx = Math.round(expectedPos);
-    let bestScore = -1;
+    let bestPageIdx =
+      explicitPage >= 1 && explicitPage <= N ? pages.findIndex((p) => p.pageNo === explicitPage) : Math.round(expectedPos);
+    if (bestPageIdx < 0) bestPageIdx = Math.round(expectedPos);
 
-    for (let pIdx = 0; pIdx < N; pIdx++) {
-      const pSet = pageTokens[pIdx];
-      let overlap = 0;
-      const seen = new Set<string>();
-      for (const tok of segTokens) {
-        if (seen.has(tok) || !pSet.has(tok)) continue;
-        seen.add(tok);
-        const idf = Math.log(1 + N / (1 + (df.get(tok) ?? 1)));
-        overlap += idf;
-      }
-      // Small chronological prior so slides with identical words stay in lecture order
-      const dist = Math.abs(pIdx - expectedPos) / Math.max(1, N);
-      const total = overlap + (1 - dist) * 0.85;
-      if (total > bestScore) {
-        bestScore = total;
-        bestPageIdx = pIdx;
+    if (!(explicitPage >= 1 && explicitPage <= N)) {
+      let bestScore = -1;
+      for (let pIdx = 0; pIdx < N; pIdx++) {
+        const pSet = pageTokens[pIdx];
+        let overlap = 0;
+        const seen = new Set<string>();
+        for (const tok of segTokens) {
+          if (seen.has(tok) || !pSet.has(tok)) continue;
+          seen.add(tok);
+          const idf = Math.log(1 + N / (1 + (df.get(tok) ?? 1)));
+          overlap += idf;
+        }
+        // Small chronological prior so slides with identical words stay in lecture order
+        const dist = Math.abs(pIdx - expectedPos) / Math.max(1, N);
+        const total = overlap + (1 - dist) * 0.85;
+        if (total > bestScore) {
+          bestScore = total;
+          bestPageIdx = pIdx;
+        }
       }
     }
+    seg.text = cleanText || seg.text;
 
     // Classify importance: exam vs key vs context
     let examScore = 0;

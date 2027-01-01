@@ -148,6 +148,20 @@ export function undoPageStroke(docId: string, pageNo: number): Record<number, In
   return next;
 }
 
+export function removePageStroke(docId: string, pageNo: number, strokeId: string): Record<number, InkStroke[]> {
+  const all = getAllStrokes(docId);
+  const cur = all[pageNo] ?? [];
+  const filtered = cur.filter((s) => s.id !== strokeId);
+  if (filtered.length === cur.length) return all;
+  const next = { ...all, [pageNo]: filtered };
+  writeJSON(INK_KEY(docId), next);
+  return next;
+}
+
+export function clearPageStrokeAll(docId: string, pageNo: number): Record<number, InkStroke[]> {
+  return clearPageStrokes(docId, pageNo);
+}
+
 export function clearPageStrokes(docId: string, pageNo: number): Record<number, InkStroke[]> {
   const all = getAllStrokes(docId);
   const next = { ...all, [pageNo]: [] };

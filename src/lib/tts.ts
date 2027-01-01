@@ -33,7 +33,7 @@ export function buildBriefingScript(
   }
   return parts
     .join(" ")
-    .replace(/[*#>`•①②③④]/g, " ")
+    .replace(/[*#>`•①②③④$\\{}]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -51,21 +51,32 @@ export function stopSpeaking() {
   }
 }
 
-export function speakText(
-  text: string,
-  lang: Lang,
-  rate = 1.0,
-  onEnd?: () => void,
-): boolean {
+/** Prefer high-quality neural / Apple Siri / Yuna / Google voices over robotic fallback voices. */
+function pickBestVoice(voices: SpeechSynthesisVoice[], lang: Lang): SpeechSynthesisVoice | undefined {
+  const prefix = lang === "ko" ? "ko" : "en";
+  const matching = voices.filter((v) => v.lang?.toLowerCase().startsWith(prefix));
+  if (!matching.length) return undefined;
+  const preferred =
+    lang === "ko"
+      ? [/yuna/i, /sora/i, /siri/i, /natural/i, /google/i, /premium/i, /enhanced/i]
+      : [/samantha/i, /siri/i, /natural/i, /google/i, /alex/i, /premium/i, /enhanced/i];
+  for (const re of preferred) {
+    const hit = matching.find((v) => re.test(v.name));
+    if (hit) return hit;
+  }
+  return matching[0];
+}
+
+export function speakText(text: string, lang: Lang, rate = 1.02, onEnd?: () => void): boolean {
   if (!isTtsSupported() || !text.trim()) return false;
   try {
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = lang === "ko" ? "ko-KR" : "en-US";
     u.rate = rate;
+    u.pitch = 1.0;
     const voices = window.speechSynthesis.getVoices?.() ?? [];
-    const targetPrefix = lang === "ko" ? "ko" : "en";
-    const match = voices.find((v) => v.lang?.toLowerCase().startsWith(targetPrefix));
+    const match = pickBestVoice(voices, lang);
     if (match) u.voice = match;
     u.onend = () => onEnd?.();
     u.onerror = () => onEnd?.();

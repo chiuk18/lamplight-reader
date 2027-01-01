@@ -83,6 +83,23 @@ export default function FolderStudy() {
               const ex = await backend.peekExplanation(doc.id, p.pageNo, lang);
               if (ex) explanations.push({ pageNo: p.pageNo, exp: ex });
             }
+            // If this deck was freshly uploaded and has zero cached slides yet, auto-analyze the first 6 key slides!
+            if (explanations.length === 0 && full.pages.length > 0) {
+              const samplePages = full.pages.slice(0, 6);
+              const generated = await Promise.all(
+                samplePages.map(async (p) => {
+                  try {
+                    const exp = await backend.getExplanation(doc.id, p.pageNo, lang);
+                    return { pageNo: p.pageNo, exp };
+                  } catch {
+                    return null;
+                  }
+                }),
+              );
+              for (const item of generated) {
+                if (item) explanations.push(item);
+              }
+            }
             const stored = getStoredTranscript(doc.id);
             const matched = stored ? matchTranscriptToPages(stored.rawText, stored.fileName, full.pages, stored.updatedAt) : null;
             const cues = matched ? Object.values(matched.byPage).flat() : [];

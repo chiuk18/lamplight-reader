@@ -1,3 +1,4 @@
+import { Image } from "expo-image";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -41,6 +42,7 @@ export interface ChatProps {
   pageCount?: number;
   lang: Lang;
   quote?: string;
+  quoteImage?: string;
   onClearQuote?: () => void;
   onJumpPage?: (page: number) => void;
   onSaveCard?: (question: string, answer: string, pageNo: number) => void;
@@ -52,7 +54,7 @@ export interface ChatProps {
  * Reusable Chat panel — rendered directly inside the right split-pane on iPad/Mac
  * or inside a pageSheet modal on mobile.
  */
-export function ChatContent({ backend, docId, docKind = "paper", page, pageCount, lang, quote, onClearQuote, onJumpPage, onSaveCard, embedded, onClose }: ChatProps) {
+export function ChatContent({ backend, docId, docKind = "paper", page, pageCount, lang, quote, quoteImage, onClearQuote, onJumpPage, onSaveCard, embedded, onClose }: ChatProps) {
   const c = useColors();
   const insets = useSafeAreaInsets();
   const l = L[lang];
@@ -61,6 +63,7 @@ export function ChatContent({ backend, docId, docKind = "paper", page, pageCount
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [attached, setAttached] = useState<string | undefined>(quote);
+  const [attachedImg, setAttachedImg] = useState<string | undefined>(quoteImage);
   const scroll = useRef<ScrollViewInstance>(null);
 
   useEffect(() => {
@@ -72,28 +75,32 @@ export function ChatContent({ backend, docId, docKind = "paper", page, pageCount
 
   useEffect(() => {
     if (quote) setAttached(quote);
-  }, [quote]);
+    if (quoteImage !== undefined) setAttachedImg(quoteImage);
+  }, [quote, quoteImage]);
 
   async function send(q: string) {
     const prevAttached = attached;
-    const ask = q.trim() || (prevAttached ? QUOTE_SUGGESTIONS[lang][0] : "");
+    const prevImg = attachedImg;
+    const ask = q.trim() || (prevImg ? (lang === "ko" ? "캡처한 이 그래프·수식을 쉽게 설명해 줘" : "Explain this cropped diagram/formula") : prevAttached ? QUOTE_SUGGESTIONS[lang][0] : "");
     if (!ask || busy) return;
     const clip = prevAttached && (prevAttached.length > 600 ? prevAttached.slice(0, 600) + "…" : prevAttached);
     const message = clip ? (lang === "ko" ? `이 문단에 대해: "${clip}"\n\n${ask}` : `About this paragraph: "${clip}"\n\n${ask}`) : ask;
     setText("");
     setAttached(undefined);
+    setAttachedImg(undefined);
     onClearQuote?.();
     setNote("");
     setBusy(true);
     setMsgs((m) => [...m, { role: "user", content: message, pageNo: page }]);
     try {
-      const reply = await backend.chat(docId, page, lang, message);
+      const reply = await backend.chat(docId, page, lang, message, prevImg);
       setMsgs((m) => [...m, { role: "assistant", content: reply, pageNo: page }]);
     } catch (e) {
       setNote(e instanceof BackendError && e.code === "chat_quota" ? l.limit : l.fail);
       setMsgs((m) => m.slice(0, -1));
       setText(q);
       setAttached(prevAttached);
+      setAttachedImg(prevImg);
     } finally {
       setBusy(false);
     }
@@ -261,11 +268,15 @@ export function ChatContent({ backend, docId, docKind = "paper", page, pageCount
 
       {/* Composer */}
       <View style={[styles.inputRow, { paddingBottom: embedded ? Math.max(insets.bottom, space.md) : Math.max(insets.bottom, space.md) }]}>
-        {attached && (
+        {(attached || attachedImg) && (
           <View style={[styles.quote, { backgroundColor: c.surface2 }]}>
-            <View style={[styles.quoteBar, { backgroundColor: c.brand }]} />
+            {attachedImg ? (
+              <Image source={{ uri: attachedImg }} style={{ width: 64, height: 48, borderRadius: 6, backgroundColor: "#FFF" }} contentFit="cover" />
+            ) : (
+              <View style={[styles.quoteBar, { backgroundColor: c.brand }]} />
+            )}
             <T v="small" color={c.ink2} numberOfLines={2} style={{ flex: 1, fontFamily: font.serifItalic }}>
-              {attached}
+              {attached || (lang === "ko" ? "캡처한 그래프·수식 영역" : "Cropped chart/formula region")}
             </T>
             <Pressable
               accessibilityRole="button"
@@ -273,6 +284,7 @@ export function ChatContent({ backend, docId, docKind = "paper", page, pageCount
               hitSlop={8}
               onPress={() => {
                 setAttached(undefined);
+                setAttachedImg(undefined);
                 onClearQuote?.();
               }}
             >
@@ -284,7 +296,7 @@ export function ChatContent({ backend, docId, docKind = "paper", page, pageCount
           <TextInput
             value={text}
             onChangeText={setText}
-            placeholder={attached ? (lang === "ko" ? "이 문단에서 궁금한 점" : "Ask about this paragraph") : l.placeholder}
+            placeholder={attachedImg ? (lang === "ko" ? "캡처한 그림에서 궁금한 점" : "Ask about this cropped figure") : attached ? (lang === "ko" ? "이 문단에서 궁금한 점" : "Ask about this paragraph") : l.placeholder}
             placeholderTextColor={c.muted}
             multiline
             numberOfLines={1}
@@ -303,9 +315,9 @@ export function ChatContent({ backend, docId, docKind = "paper", page, pageCount
             accessibilityRole="button"
             accessibilityLabel="보내기"
             onPress={() => send(text)}
-            style={[styles.send, cursorPointer, { backgroundColor: text.trim() || attached ? c.primary : c.surface2 }]}
+            style={[styles.send, cursorPointer, { backgroundColor: text.trim() || attached || attachedImg ? c.primary : c.surface2 }]}
           >
-            <Icon name="arrow-up" size={17} color={text.trim() || attached ? c.onPrimary : c.muted} />
+            <Icon name="arrow-up" size={17} color={text.trim() || attached || attachedImg ? c.onPrimary : c.muted} />
           </Pressable>
         </View>
       </View>

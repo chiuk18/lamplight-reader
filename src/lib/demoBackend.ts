@@ -8,6 +8,13 @@ import { DEMO_SLIDES_ID, SLIDE_DOC_MAP, SLIDE_EXPLANATIONS, SLIDE_PAGES, SLIDE_P
 import pagesJson from "./demo/pages.json";
 import { getDemoProOverride } from "./subscription";
 import { chatWithGemini, explainPageWithGemini, getStoredGeminiKey, translateBatch, translateText } from "./liveTranslate";
+import {
+  deletePersistedDoc,
+  loadAllPersistedDocs,
+  loadAllPersistedExplanations,
+  savePersistedDoc,
+  savePersistedExplanation,
+} from "./localPdfStore";
 import { paragraphsOf } from "../../supabase/functions/_shared/paragraphs.ts";
 import { detectDocKind } from "../../supabase/functions/_shared/prompts.ts";
 import { joinItems } from "../../supabase/functions/_shared/text.ts";
@@ -166,6 +173,47 @@ interface LocalDoc {
 const localDocs = new Map<string, LocalDoc>();
 const localDocListeners = new Map<string, Set<() => void>>();
 const localExpCache = new Map<string, PageExplanation>();
+let hydratePromise: Promise<void> | null = null;
+
+function ensureHydrated(): Promise<void> {
+  if (!hydratePromise) {
+    hydratePromise = (async () => {
+      const [docs, exps] = await Promise.all([loadAllPersistedDocs(), loadAllPersistedExplanations()]);
+      for (const d of docs) {
+        if (!localDocs.has(d.id)) {
+          localDocs.set(d.id, {
+            summary: d.summary,
+            fileHash: d.fileHash,
+            pages: d.pages,
+            docMap: d.docMap,
+            chat: d.chat ?? [],
+          });
+        }
+      }
+      for (const item of exps) {
+        if (!localExpCache.has(item.key)) localExpCache.set(item.key, item.value);
+      }
+    })();
+  }
+  return hydratePromise;
+}
+
+function persistLocalDoc(id: string, immediate = false) {
+  const d = localDocs.get(id);
+  if (!d) return;
+  void savePersistedDoc(
+    {
+      id,
+      summary: d.summary,
+      fileHash: d.fileHash,
+      pages: d.pages,
+      docMap: d.docMap,
+      chat: d.chat,
+      updatedAt: new Date().toISOString(),
+    },
+    immediate,
+  );
+}
 
 export function clearLocalAiCache() {
   localExpCache.clear();
@@ -243,6 +291,7 @@ async function buildLiveLocalExplanation(doc: LocalDoc, pageNo: number, lang: La
     });
     if (rich) {
       localExpCache.set(ck, rich);
+      void savePersistedExplanation(ck, rich);
       return rich;
     }
   }
@@ -335,6 +384,7 @@ async function buildLiveLocalExplanation(doc: LocalDoc, pageNo: number, lang: La
     highlights,
   };
   localExpCache.set(ck, result);
+  void savePersistedExplanation(ck, result);
   return result;
 }
 
@@ -437,12 +487,14 @@ export function createDemoBackend(): Backend {
   return {
     kind: "demo",
     async listDocuments() {
+      await ensureHydrated();
       const locals = Array.from(localDocs.values())
         .map((d) => d.summary)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       return [...locals, demoSlidesDoc(), demoDoc()];
     },
     async getDocument(id) {
+      await ensureHydrated();
       const local = localDocs.get(id);
       if (local) {
         return { doc: local.summary, pages: local.pages, docMap: local.docMap };
@@ -453,6 +505,7 @@ export function createDemoBackend(): Backend {
       return { doc: demoDoc(), pages: DEMO_PAGES, docMap: { ...DEMO_DOC_MAP, title: demoTitle() } };
     },
     async peekExplanation(id, page, lang) {
+      await ensureHydrated();
       const local = localDocs.get(id);
       if (local) {
         const ck = expCacheKey(id, page, lang, !!getStoredGeminiKey());
@@ -462,6 +515,7 @@ export function createDemoBackend(): Backend {
       return DEMO_EXPLANATIONS[page - 1]?.[lang] ?? null;
     },
     async getExplanation(id, page, lang) {
+      await ensureHydrated();
       const local = localDocs.get(id);
       if (local) return buildLiveLocalExplanation(local, page, lang);
       await wait(120);
@@ -469,23 +523,28 @@ export function createDemoBackend(): Backend {
       return DEMO_EXPLANATIONS[page - 1][lang];
     },
     async chatHistory(id) {
+      await ensureHydrated();
       const local = localDocs.get(id);
       if (local) return [...local.chat];
       return readJSON<ChatMessage[]>(`${CHAT_KEY}.${id}`, id === DEMO_ID ? readJSON<ChatMessage[]>(CHAT_KEY, []) : []);
     },
-    async chat(id, page, lang, message) {
+    async chat(id, page, lang, message, cropImageUri) {
+      await ensureHydrated();
       const local = localDocs.get(id);
       let reply: string;
+      const geminiKey = getStoredGeminiKey();
       if (local) {
         const p = local.pages.find((x) => x.pageNo === page);
-        const geminiKey = getStoredGeminiKey();
+        const visionImg = cropImageUri || imageUriOf(p?.image);
         if (geminiKey) {
           const ai = await chatWithGemini({
             apiKey: geminiKey,
             pageNo: page,
             text: p?.text ?? "",
-            imageDataUri: imageUriOf(p?.image),
-            question: message,
+            imageDataUri: visionImg,
+            question: cropImageUri
+              ? `${lang === "ko" ? "[사용자가 슬라이드에서 직접 캡처한 그래프·수식·표 영역 이미지입니다. 이 이미지 내용을 중심으로 쉽게 해석해 주세요]\n" : "[Cropped region from slide — explain this visual clearly]\n"}${message}`
+              : message,
             lang,
           });
           if (ai) {
@@ -503,10 +562,25 @@ export function createDemoBackend(): Backend {
           const translated = lang === "ko" && snippet ? await translateText(snippet, "ko") : snippet;
           reply =
             lang === "ko"
-              ? `**${page}쪽 핵심 번역**\n\n${translated || "(이미지·도표 위주 슬라이드예요)"}\n\n설정에서 무료 **Gemini API 키**를 한 번만 넣어두면 이 슬라이드 그림·그래프·수식까지 AI가 직접 보고 자유롭게 질문에 답해 줘요.`
-              : `**Page ${page} summary**\n\n${snippet || "(Visual/diagram slide)"}\n\nAdd a free Gemini API key in Settings to unlock live multimodal Vision Q&A.`;
+              ? `**${page}쪽 ${cropImageUri ? "선택 영역 · " : ""}핵심 번역**\n\n${translated || "(이미지·도표 위주 슬라이드예요)"}\n\n설정에서 무료 **Gemini API 키**를 한 번만 넣어두면 방금 캡처한 그림·그래프·수식 이미지를 Vision AI가 직접 보고 정밀하게 해석해 줘요.`
+              : `**Page ${page} summary**\n\n${snippet || "(Visual/diagram slide)"}\n\nAdd a free Gemini API key in Settings to unlock live multimodal Vision Q&A on cropped figures.`;
         }
         local.chat.push({ role: "user", content: message, pageNo: page }, { role: "assistant", content: reply, pageNo: page });
+        persistLocalDoc(id);
+      } else if (geminiKey && cropImageUri) {
+        const ai = await chatWithGemini({
+          apiKey: geminiKey,
+          pageNo: page,
+          text: "",
+          imageDataUri: cropImageUri,
+          question: message,
+          lang,
+        });
+        reply = ai || demoAnswer(id, page, lang, message);
+        const k = `${CHAT_KEY}.${id}`;
+        const history = readJSON<ChatMessage[]>(k, []);
+        history.push({ role: "user", content: message, pageNo: page }, { role: "assistant", content: reply, pageNo: page });
+        writeJSON(k, history);
       } else {
         await wait(240);
         reply = demoAnswer(id, page, lang, message);
@@ -518,21 +592,25 @@ export function createDemoBackend(): Backend {
       return reply;
     },
     async clearChat(id) {
+      await ensureHydrated();
       const local = localDocs.get(id);
       if (local) {
         local.chat = [];
+        persistLocalDoc(id, true);
         return;
       }
       writeJSON(`${CHAT_KEY}.${id}`, []);
       if (id === DEMO_ID) writeJSON(CHAT_KEY, []);
     },
     async renameDocument(id, title) {
+      await ensureHydrated();
       const clean = title.trim().slice(0, 200);
       if (!clean) return;
       const local = localDocs.get(id);
       if (local) {
         local.summary.title = clean;
         if (local.docMap) local.docMap.title = clean;
+        persistLocalDoc(id, true);
         return;
       }
       try {
@@ -542,6 +620,7 @@ export function createDemoBackend(): Backend {
       }
     },
     async passage(id, page, lang, text, mode) {
+      await ensureHydrated();
       const local = localDocs.get(id);
       if (local) {
         const geminiKey = getStoredGeminiKey();
@@ -569,6 +648,7 @@ export function createDemoBackend(): Backend {
       return demoPassage(text, mode, lang);
     },
     async getPageTranslation(id, page, lang, paragraphs) {
+      await ensureHydrated();
       if (localDocs.has(id)) {
         const translated = lang === "ko" ? await translateBatch(paragraphs, "ko") : paragraphs;
         return {
@@ -595,8 +675,9 @@ export function createDemoBackend(): Backend {
         })),
       };
     },
-    // Local in-browser / on-device PDF upload in Demo mode!
+    // Local in-browser / on-device PDF upload in Demo mode (persisted in IndexedDB!)
     async startUpload(input) {
+      await ensureHydrated();
       for (const [id, d] of localDocs.entries()) {
         if (d.fileHash === input.fileHash && d.summary.status === "ready") {
           return { documentId: id, existing: true, status: "ready" };
@@ -641,6 +722,7 @@ export function createDemoBackend(): Backend {
       if (p) p.image = { uri };
       if (pageNo === 1) d.summary.thumb = { uri };
       notifyLocalDoc(documentId);
+      persistLocalDoc(documentId);
     },
     async prepare(documentId) {
       const d = localDocs.get(documentId);
@@ -649,8 +731,10 @@ export function createDemoBackend(): Backend {
       d.summary.docKind = detectDocKind(d.pages);
       d.summary.status = "ready";
       notifyLocalDoc(documentId);
+      persistLocalDoc(documentId, true);
     },
     async recallPlan(id, lang) {
+      await ensureHydrated();
       await wait(180);
       const local = localDocs.get(id);
       const plan = local ? buildLocalRecallPlan(local, lang) : id === DEMO_SLIDES_ID ? SLIDE_RECALL[lang] : demoRecallPlan(lang);
@@ -662,6 +746,7 @@ export function createDemoBackend(): Backend {
       };
     },
     async gradeRecall(id, lang, section, level, answer) {
+      await ensureHydrated();
       await wait(level === 1 ? 220 : 520);
       const local = localDocs.get(id);
       const plan = local ? buildLocalRecallPlan(local, lang) : id === DEMO_SLIDES_ID ? SLIDE_RECALL[lang] : demoRecallPlan(lang);
@@ -731,7 +816,12 @@ export function createDemoBackend(): Backend {
       writeJSON(CARDS_KEY, readJSON<Flashcard[]>(CARDS_KEY, []).filter((x) => x.id !== cardId));
     },
     async deleteDocument(id) {
+      await ensureHydrated();
       if (localDocs.has(id)) localDocs.delete(id);
+      for (const k of Array.from(localExpCache.keys())) {
+        if (k.startsWith(`${id}:`)) localExpCache.delete(k);
+      }
+      await deletePersistedDoc(id);
     },
     async usage() {
       const pro = getDemoProOverride();

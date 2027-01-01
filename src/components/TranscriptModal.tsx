@@ -5,25 +5,34 @@ import { Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } f
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { Lang } from "../../supabase/functions/_shared/types.ts";
 import { DEMO_SLIDES_ID } from "../lib/demo/slides";
+import { formatClock, type RecordedLine } from "../lib/lectureRecorder";
 import type { CueLevel, MatchedTranscript, TranscriptCue } from "../lib/transcript";
 import { font, radius, space, useColors } from "../theme";
 import { Button, Chip, cursorPointer, Icon, IconButton, noOutline, Segmented, T } from "./ui";
 
-type ModalTab = "analysis" | "import";
+type ModalTab = "analysis" | "record" | "import";
 type CueFilter = "all" | "exam" | "key";
 
 /**
- * Professor Lecture Transcript Manager & Exam-Signal Dashboard.
- * Lets students attach any .txt/.vtt/.srt lecture transcript (or paste text),
- * auto-matches every professor utterance to the exact slide page,
- * and cleanly separates 🔴 Exam-Likely signals vs 🟠 Key Emphasis Points.
+ * Professor Lecture Transcript Manager, Live Classroom Recorder & Exam-Signal Dashboard.
  */
 export function TranscriptModal({
   visible,
   docId,
   lang,
+  currentPage = 1,
   matched,
   rawText,
+  recording = false,
+  recSeconds = 0,
+  recLines = [],
+  recInterim = "",
+  recAudioUrl,
+  recSpeechLang = "en-US",
+  onChangeSpeechLang,
+  onStartRecord,
+  onStopRecord,
+  onMarkExamNow,
   onSave,
   onClear,
   onRestoreDemo,
@@ -34,8 +43,19 @@ export function TranscriptModal({
   visible: boolean;
   docId: string;
   lang: Lang;
+  currentPage?: number;
   matched: MatchedTranscript | null;
   rawText: string;
+  recording?: boolean;
+  recSeconds?: number;
+  recLines?: RecordedLine[];
+  recInterim?: string;
+  recAudioUrl?: string;
+  recSpeechLang?: "en-US" | "ko-KR";
+  onChangeSpeechLang?: (l: "en-US" | "ko-KR") => void;
+  onStartRecord?: () => void;
+  onStopRecord?: () => void;
+  onMarkExamNow?: (note?: string) => void;
   onSave: (fileName: string, text: string) => void;
   onClear: () => void;
   onRestoreDemo?: () => void;
@@ -44,11 +64,12 @@ export function TranscriptModal({
   onClose: () => void;
 }) {
   const c = useColors();
-  const [tab, setTab] = useState<ModalTab>(matched && matched.totalSegments > 0 ? "analysis" : "import");
+  const [tab, setTab] = useState<ModalTab>(recording ? "record" : matched && matched.totalSegments > 0 ? "analysis" : "record");
   const [filter, setFilter] = useState<CueFilter>("all");
   const [draft, setDraft] = useState(rawText);
   const [fileName, setFileName] = useState(matched?.fileName || "lecture-transcript.txt");
   const [err, setErr] = useState("");
+  const [starNote, setStarNote] = useState("");
 
   async function pickTextFile() {
     setErr("");
@@ -120,13 +141,15 @@ export function TranscriptModal({
         <View style={[styles.head, { borderBottomColor: c.line, backgroundColor: c.surface }]}>
           <View style={{ flex: 1, gap: 2 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Icon name="mic-outline" size={18} color={c.brandInk} />
-              <T v="h2">{lang === "ko" ? "강의 대본 · 시험 출제 분석" : "Lecture Transcript & Exam Signals"}</T>
+              <Icon name={recording ? "radio-button-on" : "mic-outline"} size={18} color={recording ? c.danger : c.brandInk} />
+              <T v="h2">{lang === "ko" ? "강의 녹음 · 대본 · 시험 분석" : "Lecture Recorder & Exam Signals"}</T>
             </View>
             <T v="caption" color={c.muted} numberOfLines={1}>
-              {matched && matched.totalSegments > 0
-                ? `${matched.fileName} · 시험 유력 ${matched.examCount}개 · 핵심 강조 ${matched.keyCount}개`
-                : "교수님 녹음/대본(.txt)을 슬라이드마다 자동 매칭해요"}
+              {recording
+                ? `녹음 중 · ${formatClock(recSeconds)} · 현재 SLIDE ${currentPage} 자동 동기화`
+                : matched && matched.totalSegments > 0
+                  ? `${matched.fileName} · 시험 유력 ${matched.examCount}개 · 핵심 강조 ${matched.keyCount}개`
+                  : "수업 실시간 녹음 또는 대본(.txt)으로 시험 포인트를 자동 추출해요"}
             </T>
           </View>
           <IconButton name="close" label="닫기" onPress={onClose} />
@@ -140,24 +163,161 @@ export function TranscriptModal({
             options={[
               {
                 key: "analysis",
-                label: `매칭 분석 (${matched ? matched.examCount + matched.keyCount : 0})`,
-                icon: "sparkles-outline",
+                label: `시험 분석 (${matched ? matched.examCount + matched.keyCount : 0})`,
               },
-              { key: "import", label: "대본 첨부 · 편집", icon: "document-text-outline" },
+              {
+                key: "record",
+                label: recording ? `녹음 중 ${formatClock(recSeconds)}` : "실시간 녹음",
+              },
+              { key: "import", label: "대본 첨부" },
             ]}
           />
         </View>
 
-        {tab === "analysis" ? (
+        {tab === "record" ? (
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body}>
+            <View style={[styles.recCard, { backgroundColor: c.surface, borderColor: recording ? c.danger : c.line }]}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <View style={{ gap: 2 }}>
+                  <T v="caption" color={recording ? c.danger : c.muted} style={{ fontFamily: font.semibold }}>
+                    {recording ? `● 녹음 중 · SLIDE ${currentPage} 동기화` : "강의실 실시간 녹음 & 자동 받아쓰기"}
+                  </T>
+                  <T v="display" style={{ fontSize: 28, fontFamily: font.bold }}>
+                    {formatClock(recSeconds)}
+                  </T>
+                </View>
+                {onChangeSpeechLang && !recording && (
+                  <Segmented<"en-US" | "ko-KR">
+                    compact
+                    value={recSpeechLang}
+                    onChange={onChangeSpeechLang}
+                    options={[
+                      { key: "en-US", label: "영어 강의" },
+                      { key: "ko-KR", label: "한국어" },
+                    ]}
+                  />
+                )}
+              </View>
+
+              <T v="small" color={c.ink2} style={{ lineHeight: 20 }}>
+                녹음을 켠 채 이 창을 닫고 슬라이드를 넘기며 필기하면, 교수님 발언과 타임스탬프가 현재 보고 있는 슬라이드 번호에 자동으로 묶입니다.
+              </T>
+
+              <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+                {!recording ? (
+                  <Button
+                    title="수업 녹음 시작"
+                    icon="mic"
+                    kind="brand"
+                    onPress={() => onStartRecord?.()}
+                  />
+                ) : (
+                  <>
+                    <Button
+                      title="녹음 종료 · 시험 분석하기"
+                      icon="stop-circle-outline"
+                      kind="danger"
+                      onPress={() => {
+                        onStopRecord?.();
+                        setTab("analysis");
+                      }}
+                    />
+                    <Button title="창 닫고 슬라이드 보며 계속 녹음" kind="secondary" small onPress={onClose} />
+                  </>
+                )}
+              </View>
+
+              {recording && onMarkExamNow && (
+                <View style={[styles.starBox, { backgroundColor: c.surface2, borderColor: c.line }]}>
+                  <T v="caption" color={c.danger} style={{ fontFamily: font.semibold }}>
+                    교수님이 지금 시험에 나온다고 했나요?
+                  </T>
+                  <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
+                    <TextInput
+                      value={starNote}
+                      onChangeText={setStarNote}
+                      placeholder={`SLIDE ${currentPage} 한 줄 메모 (선택)`}
+                      placeholderTextColor={c.muted}
+                      style={[styles.starInput, noOutline, { backgroundColor: c.surface, borderColor: c.line, color: c.ink }]}
+                    />
+                    <Button
+                      title="시험 강조 ⭐"
+                      kind="brand"
+                      small
+                      onPress={() => {
+                        onMarkExamNow(starNote);
+                        setStarNote("");
+                      }}
+                    />
+                  </View>
+                </View>
+              )}
+            </View>
+
+            {Platform.OS === "web" && !!recAudioUrl && !recording && (
+              <View style={[styles.recCard, { backgroundColor: c.surface, borderColor: c.line }]}>
+                <T v="caption" color={c.brandInk} style={{ fontFamily: font.semibold }}>
+                  방금 녹음한 강의 오디오 다시 듣기
+                </T>
+                {/* Native HTML5 audio player on Web */}
+                <audio controls src={recAudioUrl} style={{ width: "100%", height: 36 }} />
+              </View>
+            )}
+
+            {(recLines.length > 0 || !!recInterim) && (
+              <View style={{ gap: 8 }}>
+                <T v="caption" color={c.muted}>
+                  실시간 기록 ({recLines.length}개 구간)
+                </T>
+                {!!recInterim && (
+                  <View style={[styles.cueCard, { backgroundColor: c.surface2, borderColor: c.line }]}>
+                    <T v="caption" color={c.brandInk}>
+                      인식 중 (SLIDE {currentPage})…
+                    </T>
+                    <T v="small" color={c.ink2}>
+                      {recInterim}
+                    </T>
+                  </View>
+                )}
+                {[...recLines].reverse().map((line) => (
+                  <View
+                    key={line.id}
+                    style={[
+                      styles.cueCard,
+                      {
+                        backgroundColor: line.isStarred ? examBg : c.surface,
+                        borderColor: line.isStarred ? examBorder : c.line,
+                      },
+                    ]}
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <Chip text={`SLIDE ${line.pageNo}`} color={c.ink} bg={c.surface2} />
+                      <T v="caption" color={c.muted}>
+                        {line.timestamp}
+                      </T>
+                      {line.isStarred && <Chip text="시험 강조 ⭐" color={examInk} bg="rgba(255,59,48,0.12)" />}
+                    </View>
+                    <T v="small" color={c.ink} style={{ lineHeight: 21 }}>
+                      {line.text}
+                    </T>
+                  </View>
+                ))}
+              </View>
+            )}
+          </ScrollView>
+        ) : tab === "analysis" ? (
           <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body}>
             {!matched || matched.totalSegments === 0 ? (
               <View style={[styles.emptyBox, { borderColor: c.lineStrong, backgroundColor: c.surface }]}>
                 <Icon name="mic-off-outline" size={30} color={c.muted} />
                 <T v="h2">아직 연결된 강의 대본이 없어요</T>
                 <T v="small" color={c.muted} style={{ textAlign: "center" }}>
-                  수업 녹음 텍스트(`.txt`, `.vtt`)를 올리면 슬라이드별로 교수님 발언을 자동 연결하고, 시험에 나올 핵심 포인트를 따로 골라줘요.
+                  ‘실시간 녹음’으로 수업을 바로 기록하거나 `.txt`/`.vtt` 대본을 올리면 슬라이드별 시험 포인트를 자동으로 골라줘요.
                 </T>
-                <Button title=".txt 대본 불러오기" icon="cloud-upload-outline" kind="brand" small onPress={pickTextFile} />
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  <Button title="실시간 녹음 시작" icon="mic-outline" kind="brand" small onPress={() => setTab("record")} />
+                  <Button title=".txt 대본 불러오기" icon="cloud-upload-outline" kind="secondary" small onPress={pickTextFile} />
+                </View>
               </View>
             ) : (
               <>
@@ -358,4 +518,7 @@ const styles = StyleSheet.create({
   actionChip: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },
   emptyBox: { borderRadius: radius.xl, borderWidth: 1, borderStyle: "dashed", padding: space.xl, alignItems: "center", gap: space.sm },
   textarea: { minHeight: 260, borderRadius: radius.lg, borderWidth: 1, padding: space.md, fontFamily: font.regular, fontSize: 14, lineHeight: 21 },
+  recCard: { borderRadius: radius.lg, borderWidth: 1, padding: space.lg, gap: space.md },
+  starBox: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.md, gap: 8 },
+  starInput: { flex: 1, height: 36, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10, fontSize: 13.5 },
 });
